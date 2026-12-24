@@ -2,7 +2,7 @@
 
 **De quoi tout le monde parle, et pourquoi.**
 
-Chaque nuit, un robot relève les recherches Google les plus fréquentes de la veille, lit la presse sur ces sujets et écrit une fiche courte pour chacun. Une application Android affiche le résultat.
+Un robot relève les recherches Google les plus fréquentes de la veille, lit la presse sur ces sujets et écrit une fiche courte pour chacun. Une application Android affiche le résultat.
 
 ## Dans l'application
 

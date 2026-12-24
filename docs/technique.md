@@ -12,7 +12,7 @@ Le dépôt ne contient ni clé, ni lien pCloud.
 ## Le trajet d'un journal
 
 ```
-Google Trends (page publique de chaque pays, 24 dernières heures)
+Google Trends (page publique de chaque pays, tendances nées la veille)
    |  tendances.py : une page toutes les 4 secondes, volumes de recherche
    v
 Regroupement par événement (redaction.py, Claude)
@@ -49,7 +49,7 @@ Onglet Actions, « Préparateur », « Run workflow », depuis `main` :
 | `essai-pcloud` | dépose un petit fichier d'essai | aucune |
 | `normal` | prépare et dépose le journal | oui |
 
-Un journal déjà déposé n'est pas refait, sauf si « refaire » est coché. Lancé avant midi, le robot prépare le journal de la veille ; après midi, celui du jour.
+Un journal déjà déposé n'est pas refait, sauf si « refaire » est coché. Le journal est toujours celui de la veille, de minuit à minuit, heure de Paris.
 
 ## Les fichiers déposés
 

@@ -8,7 +8,6 @@ import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import anthropic
 
@@ -17,10 +16,9 @@ from .edition import en_json, fichier_index, fichier_jour, preparer
 from .etat import charger, enregistrer
 from .ia import MODELE, TARIFS, Compteur, ErreurIA, IaClaude, PlafondAtteint
 from .pcloud import DepotPcloud, ErreurDepot
-from .tendances import ErreurTendances, collecter, reunir
+from .tendances import PARIS, ErreurTendances, collecter, reunir
 
 RACINE = Path(__file__).resolve().parents[2]
-PARIS = ZoneInfo("Europe/Paris")
 MODES = ("essai-pcloud", "essai-tendances", "normal")
 
 journal = logging.getLogger(__name__)
@@ -31,8 +29,8 @@ class ErreurConfiguration(Exception):
 
 
 def jour_couvert(maintenant: datetime) -> date:
-    """La veille pour un lancement de nuit, le jour même pour un lancement de l'après-midi."""
-    return (maintenant.astimezone(PARIS) - timedelta(hours=12)).date()
+    """La veille, heure de Paris."""
+    return maintenant.astimezone(PARIS).date() - timedelta(days=1)
 
 
 def _secret(nom: str) -> str:
@@ -42,9 +40,9 @@ def _secret(nom: str) -> str:
     return valeur
 
 
-def essayer_tendances() -> None:
+def essayer_tendances(jour: date) -> None:
     """Vérifie, sans dépense, que Google répond à cette machine."""
-    tendances = collecter(time.sleep)
+    tendances = collecter(jour, time.sleep)
     sujets = sorted(reunir(tendances), key=lambda s: -s.total)
     journal.info("%d recherches différentes. Les plus fréquentes : %s.", len(sujets), " ; ".join(s.nom for s in sujets[:15]))
 
@@ -52,7 +50,7 @@ def essayer_tendances() -> None:
 def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE) -> None:
     maintenant = datetime.now(timezone.utc)
     if mode == "essai-tendances":
-        essayer_tendances()
+        essayer_tendances(jour_couvert(maintenant))
         return
     depot = DepotPcloud(_secret("PCLOUD_LIEN_DEPOT"))
     if mode == "essai-pcloud":
@@ -76,7 +74,7 @@ def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE) -> No
 
     ia = IaClaude(anthropic.Anthropic(api_key=_secret("ANTHROPIC_API_KEY")), Compteur(avant, noter), modele)
     try:
-        tendances = collecter(time.sleep)
+        tendances = collecter(jour, time.sleep)
         edition = preparer(ia, Presse(), reunir(tendances), jour, maintenant)
         if not edition.choisis():
             raise ErreurTendances("Aucune fiche n'a pu être écrite.")

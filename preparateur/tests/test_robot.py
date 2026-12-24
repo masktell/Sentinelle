@@ -15,8 +15,8 @@ JOUR = date(2026, 12, 23)
 MAINTENANT = datetime(2026, 12, 24, 2, tzinfo=timezone.utc)
 
 
-def page_trends(*lignes):
-    donnees = [None, [[nom, None, "FR", [0], None, None, volume, None, 100, liees] for nom, volume, liees in lignes]]
+def page_trends(*lignes, debut=datetime(2026, 12, 23, 12, tzinfo=timezone.utc)):
+    donnees = [None, [[nom, None, "FR", [int(debut.timestamp())], None, None, volume, None, 100, liees] for nom, volume, liees in lignes]]
     return f"<script>AF_initDataCallback({{key: 'ds:0', hash: '2', data:{json.dumps(donnees)}, sideChannel: {{}}}});</script>"
 
 
@@ -24,12 +24,20 @@ def page_trends(*lignes):
 
 
 def test_extraire_lit_nom_volume_et_recherches_liees():
-    assert tendances.extraire(page_trends(("pantin", 2000, ["jumelles"])), "FR") == [Tendance("FR", "pantin", 2000, ("jumelles",))]
+    assert tendances.extraire(page_trends(("pantin", 2000, ["jumelles"])), "FR", JOUR) == [Tendance("FR", "pantin", 2000, ("jumelles",))]
+
+
+@pytest.mark.parametrize(("heure_utc", "garde"), [
+    (datetime(2026, 12, 22, 22, 59, tzinfo=timezone.utc), False), (datetime(2026, 12, 22, 23, tzinfo=timezone.utc), True),
+    (datetime(2026, 12, 23, 22, 59, tzinfo=timezone.utc), True), (datetime(2026, 12, 23, 23, tzinfo=timezone.utc), False),
+])
+def test_seules_les_tendances_nees_ce_jour_la_sont_gardees(heure_utc, garde):
+    assert bool(tendances.extraire(page_trends(("a", 1, None), debut=heure_utc), "FR", JOUR)) is garde
 
 
 def test_page_changee_est_signalee():
     with pytest.raises(tendances.ErreurTendances):
-        tendances.extraire("<html></html>", "FR")
+        tendances.extraire("<html></html>", "FR", JOUR)
 
 
 def test_collecte_ralentit_apres_un_refus_puis_reprend():
@@ -40,7 +48,7 @@ def test_collecte_ralentit_apres_un_refus_puis_reprend():
             raise e
         return page_trends((pays, 100, None))
 
-    resultat = tendances.collecter(attentes.append, lire)
+    resultat = tendances.collecter(JOUR, attentes.append, lire)
     assert len(resultat) == len(tendances.PAYS)
     assert tendances.REPOS in attentes
 
@@ -54,7 +62,7 @@ def test_collecte_garde_ce_qui_est_lu_quand_google_bloque():
         lus.append(pays)
         return page_trends((pays, 100, None))
 
-    assert len(tendances.collecter(lambda _: None, lire)) == 40
+    assert len(tendances.collecter(JOUR, lambda _: None, lire)) == 40
 
 
 def test_collecte_sans_la_france_echoue():
@@ -64,7 +72,7 @@ def test_collecte_sans_la_france_echoue():
         return page_trends((pays, 100, None))
 
     with pytest.raises(tendances.ErreurTendances):
-        tendances.collecter(lambda _: None, lire)
+        tendances.collecter(JOUR, lambda _: None, lire)
 
 
 def test_reunir_ignore_accents_et_majuscules():
@@ -319,7 +327,8 @@ def test_etat_relu_a_l_identique_et_fichier_abime_refuse(tmp_path):
 
 def test_jour_couvert():
     assert cli.jour_couvert(datetime(2026, 12, 24, 2, tzinfo=timezone.utc)) == JOUR
-    assert cli.jour_couvert(datetime(2026, 12, 24, 15, tzinfo=timezone.utc)) == date(2026, 12, 24)
+    assert cli.jour_couvert(datetime(2026, 12, 24, 15, tzinfo=timezone.utc)) == JOUR
+    assert cli.jour_couvert(datetime(2026, 12, 23, 23, 30, tzinfo=timezone.utc)) == JOUR
 
 
 def test_secret_absent_arrete_tout(monkeypatch, tmp_path):

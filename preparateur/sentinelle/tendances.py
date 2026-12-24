@@ -1,4 +1,4 @@
-"""Tendances de recherche des dernières 24 heures, pays par pays, lues sur la page publique de Google Trends."""
+"""Tendances de recherche d'une journée, pays par pays, lues sur la page publique de Google Trends."""
 from __future__ import annotations
 
 import json
@@ -9,6 +9,8 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 # Les pays les plus peuplés d'abord : si Google finit par refuser de répondre, ce sont les petits qui manquent.
 PAYS = (
@@ -18,6 +20,7 @@ PAYS = (
     "ML BF BJ TG GN CD CG GA MG RW LU CY MT IS"
 ).split()
 FRANCE = "FR"
+PARIS = ZoneInfo("Europe/Paris")
 PAUSE = 4.0  # secondes entre deux pays : Google bloque les demandes trop rapprochées
 REPOS = 60.0  # secondes d'attente après un refus
 REFUS_MAX = 3  # refus de suite avant d'arrêter la collecte
@@ -67,7 +70,7 @@ class _SansRedirection(urllib.request.HTTPRedirectHandler):
 def lire_page(pays: str) -> str:
     """Page des tendances d'un pays. `Refus` si Google renvoie vers sa page de blocage."""
     requete = urllib.request.Request(
-        f"https://trends.google.com/trending?geo={pays}&hours=24&hl=fr", headers={"User-Agent": "Mozilla/5.0"}
+        f"https://trends.google.com/trending?geo={pays}&hours=48&hl=fr", headers={"User-Agent": "Mozilla/5.0"}
     )
     try:
         with urllib.request.build_opener(_SansRedirection).open(requete, timeout=40) as reponse:
@@ -79,26 +82,26 @@ def lire_page(pays: str) -> str:
         raise
 
 
-def extraire(page: str, pays: str) -> list[Tendance]:
-    """Tendances contenues dans la page ; liste vide si Google n'en a pas pour ce pays."""
+def extraire(page: str, pays: str, jour: date) -> list[Tendance]:
+    """Tendances de la page nées ce jour-là, heure de Paris ; liste vide si Google n'en a pas pour ce pays."""
     trouve = _DONNEES.search(page)
     if trouve is None:
         raise ErreurTendances("La page de Google Trends a changé de forme.")
     lignes = (json.loads(trouve[1]) or [None, None])[1] or []
     return [
         Tendance(pays, str(ligne[0]), int(ligne[6] or 0), tuple(str(r) for r in (ligne[9] or [])[:REQUETES_GARDEES]))
-        for ligne in lignes if ligne and ligne[0]
+        for ligne in lignes if ligne and ligne[0] and datetime.fromtimestamp(ligne[3][0], PARIS).date() == jour
     ]
 
 
-def collecter(attendre: Callable[[float], None], lire: Callable[[str], str] = lire_page) -> dict[str, list[Tendance]]:
-    """Tendances de tous les pays. Un pays en panne est laissé de côté ; la France est indispensable."""
+def collecter(jour: date, attendre: Callable[[float], None], lire: Callable[[str], str] = lire_page) -> dict[str, list[Tendance]]:
+    """Tendances du jour dans tous les pays. Un pays en panne est laissé de côté ; la France est indispensable."""
     resultat: dict[str, list[Tendance]] = {}
     refus = 0
     for pays in PAYS:
         while True:
             try:
-                resultat[pays] = extraire(lire(pays), pays)
+                resultat[pays] = extraire(lire(pays), pays, jour)
                 refus = 0
             except Refus as e:
                 refus += 1
