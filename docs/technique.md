@@ -53,7 +53,7 @@ Onglet Actions, « Préparateur », « Run workflow », depuis `main` :
 |---|---|---|
 | `essai-tendances` | vérifie que Google répond | aucune |
 | `essai-pcloud` | dépose un petit fichier d'essai | aucune |
-| `essai-youtube` | vérifie la clé YouTube | aucune |
+| `essai-youtube` | montre les vidéos proposées pour les sujets écrits dans « recherche » | aucune |
 | `normal` | prépare et dépose le journal | oui |
 
 Un journal déjà déposé n'est pas refait, sauf si « refaire » est coché. Le journal est toujours celui de la veille, de minuit à minuit, heure de Paris.

@@ -48,16 +48,18 @@ def essayer_tendances(jour: date) -> None:
     journal.info("%d recherches différentes. Les plus fréquentes : %s.", len(sujets), " ; ".join(s.nom for s in sujets[:15]))
 
 
-def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE) -> None:
+def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE, recherche: str = "") -> None:
     maintenant = datetime.now(timezone.utc)
     if mode == "essai-tendances":
         essayer_tendances(jour_couvert(maintenant))
         return
     if mode == "essai-youtube":
-        videos = YouTube(_secret("YOUTUBE_CLE")).proposer("actualité du jour", [], maintenant)
-        if not videos:
-            raise ErreurConfiguration("YouTube n'a rien donné : vérifier la clé YOUTUBE_CLE.")
-        journal.info("YouTube répond : %s.", " ; ".join(f"{v.titre} ({v.duree} s)" for v in videos))
+        youtube = YouTube(_secret("YOUTUBE_CLE"))
+        for sujet in [s.strip() for s in recherche.split(";") if s.strip()] or ["actualité du jour"]:
+            videos = youtube.proposer(sujet, [], maintenant)
+            journal.info("%s : %d vidéo(s).", sujet, len(videos))
+            for v in videos:
+                journal.info("    %d s | %s | %s | %s", v.duree, v.date, v.auteur, v.titre)
         return
     depot = DepotPcloud(_secret("PCLOUD_LIEN_DEPOT"))
     if mode == "essai-pcloud":
@@ -105,11 +107,12 @@ def main() -> int:
     analyse.add_argument("--mode", choices=MODES, default="essai-tendances")
     analyse.add_argument("--modele", choices=sorted(TARIFS), default=MODELE)
     analyse.add_argument("--refaire", action="store_true", help="refait le journal du jour même s'il est déjà déposé")
+    analyse.add_argument("--recherche", default="", help="essai-youtube : sujets à chercher, séparés par des points-virgules")
     options = analyse.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
-        executer(options.mode, options.modele, options.refaire)
+        executer(options.mode, options.modele, options.refaire, recherche=options.recherche)
     except (ErreurConfiguration, ErreurDepot, ErreurTendances, ErreurIA, PlafondAtteint, anthropic.APIError) as e:
         journal.error("%s : %s", type(e).__name__, e)
         return 1

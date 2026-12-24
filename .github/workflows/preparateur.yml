@@ -16,6 +16,10 @@ on:
         description: "Mode normal : refaire le journal même s'il est déjà déposé."
         type: boolean
         default: false
+      recherche:
+        description: "Mode essai-youtube : sujets à chercher, séparés par des points-virgules."
+        type: string
+        default: ""
 
 # Une seule exécution à la fois, sans jamais en annuler une en cours.
 concurrency:
@@ -65,9 +69,10 @@ jobs:
           PCLOUD_LIEN_DEPOT: ${{ secrets.PCLOUD_LIEN_DEPOT }}
           YOUTUBE_CLE: ${{ secrets.YOUTUBE_CLE }}
           MODE: ${{ inputs.mode || 'normal' }}
+          RECHERCHE: ${{ inputs.recherche }}
           REFAIRE: ${{ inputs.refaire }}
         run: |
-          arguments=(--mode "$MODE")
+          arguments=(--mode "$MODE" --recherche "$RECHERCHE")
           if [ "$REFAIRE" = "true" ]; then arguments+=(--refaire); fi
           python -m sentinelle.cli "${arguments[@]}"
 
