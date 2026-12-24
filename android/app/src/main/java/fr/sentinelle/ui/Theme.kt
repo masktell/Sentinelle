@@ -1,34 +1,27 @@
 package fr.sentinelle.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-/** Salle de supervision : nuit bleutée, traits fins, un seul accent cyan. Toujours sombre. */
+/** Noir et gris neutres : la couleur vient des photos. Toujours sombre. */
 private val COULEURS = darkColorScheme(
-    primary = Color(0xFF43D9E8), onPrimary = Color(0xFF00242B),
-    primaryContainer = Color(0xFF0E3A46), onPrimaryContainer = Color(0xFFB8F3FA),
-    secondaryContainer = Color(0xFF16263F), onSecondaryContainer = Color(0xFFDCE8F7),
-    background = Color(0xFF070C16), onBackground = Color(0xFFDCE8F7),
-    surface = Color(0xFF070C16), onSurface = Color(0xFFDCE8F7),
-    surfaceContainer = Color(0xFF0E1728), surfaceContainerHigh = Color(0xFF14203A), surfaceContainerHighest = Color(0xFF1A2945),
-    surfaceVariant = Color(0xFF1A2945), onSurfaceVariant = Color(0xFF93A7C2),
-    outline = Color(0xFF50678A), outlineVariant = Color(0xFF20314F),
+    primary = Color(0xFFF2F2F4), onPrimary = Color(0xFF0E0E10),
+    background = Color(0xFF0E0E10), onBackground = Color(0xFFE4E4E8),
+    surface = Color(0xFF0E0E10), onSurface = Color(0xFFE4E4E8),
+    surfaceContainer = Color(0xFF1B1B1F), surfaceContainerHigh = Color(0xFF26262B), surfaceContainerHighest = Color(0xFF303036),
+    surfaceVariant = Color(0xFF26262B), onSurfaceVariant = Color(0xFFA2A2AB),
+    outline = Color(0xFF6B6B75), outlineVariant = Color(0xFF2A2A30),
 )
 
 val AMBRE = Color(0xFFFFC46B)
-/** Fond des passages importants d'une fiche, sous un texte blanc. */
-val SURLIGNEUR = Color(0xFF34508A)
-/** Chiffres de tableau de bord. */
-val CHIFFRES = FontFamily.Monospace
 
 data class Genre(val nom: String, val couleur: Color)
 
@@ -49,11 +42,7 @@ fun genre(categorie: String): Genre = when (categorie) {
 
 @Composable
 fun ThemeSentinelle(contenu: @Composable () -> Unit) = MaterialTheme(colorScheme = COULEURS) {
-    Surface(Modifier.fillMaxSize().drawBehind {
-        drawRect(COULEURS.background)
-        val pas = 28.dp.toPx()
-        val trait = COULEURS.primary.copy(alpha = 0.035f)
-        for (i in 0..(size.width / pas).toInt()) drawLine(trait, Offset(i * pas, 0f), Offset(i * pas, size.height))
-        for (i in 0..(size.height / pas).toInt()) drawLine(trait, Offset(0f, i * pas), Offset(size.width, i * pas))
-    }, color = Color.Transparent, contentColor = COULEURS.onBackground, content = contenu)
+    Surface(Modifier.fillMaxSize(), color = COULEURS.background, contentColor = COULEURS.onBackground) {
+        CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(letterSpacing = 0.sp), content = contenu)
+    }
 }

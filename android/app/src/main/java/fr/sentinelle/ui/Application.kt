@@ -1,21 +1,24 @@
 package fr.sentinelle.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -24,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -36,12 +40,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -51,17 +56,26 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import fr.sentinelle.donnees.Fiche
 import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Rubrique
-import fr.sentinelle.donnees.dateCourte
+import fr.sentinelle.donnees.Video
+import fr.sentinelle.donnees.dateLongue
 import fr.sentinelle.donnees.volume
 import java.util.Locale
 
-private val FORME = RoundedCornerShape(8.dp)
+private val FORME = RoundedCornerShape(16.dp)
+private val FORME_VIGNETTE = RoundedCornerShape(12.dp)
+private val MARGE = 20.dp
+/** Une grande photo ouvre la liste, puis revient tous les quatre sujets. */
+private const val RYTHME = 4
+/** Les visages sont plutôt en haut d'une photo : on coupe surtout le bas. */
+private val CADRAGE = BiasAlignment(0f, -0.4f)
 
 @Composable
 fun Application(modele: JournalViewModel) {
@@ -83,7 +97,7 @@ fun Application(modele: JournalViewModel) {
                 }
                 fiche != null -> {
                     BackHandler { rang = -1 }
-                    EcranFiche(fiche, rang + 1, rubrique) { rang = -1 }
+                    EcranFiche(fiche, rubrique) { rang = -1 }
                 }
                 else -> EcranListe(
                     etat, journal, rubrique,
@@ -104,23 +118,28 @@ fun EcranListe(
     etat: Etat, journal: Journal?, rubrique: Rubrique, onRubrique: (Rubrique) -> Unit,
     onAvant: (() -> Unit)?, onApres: (() -> Unit)?, onFiche: (Int) -> Unit, onActualiser: () -> Unit, onReglages: () -> Unit,
 ) = Column(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Sentinelle", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        if (etat.chargement) CircularProgressIndicator(Modifier.padding(12.dp).heightIn(max = 24.dp).widthIn(max = 24.dp), strokeWidth = 2.dp)
+    Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            journal?.let { dateLongue(it.jour) } ?: "Sentinelle", Modifier.weight(1f).semantics { heading() },
+            fontSize = 25.sp, lineHeight = 30.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+        )
+        if (etat.chargement) CircularProgressIndicator(Modifier.padding(12.dp).size(22.dp), strokeWidth = 2.dp)
         else if (!etat.exemple) BoutonSigne("↻", "Actualiser", onActualiser)
         BoutonSigne("⚙", "Réglages", onReglages)
     }
-    if (journal != null) Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
-    ) {
-        BoutonSigne("‹", "Jour précédent", onAvant)
-        Text(dateCourte(journal.jour), Modifier.padding(horizontal = 8.dp), fontFamily = CHIFFRES, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-        BoutonSigne("›", "Jour suivant", onApres)
+    Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (r in Rubrique.entries) Onglet(r.nom, r == rubrique) { onRubrique(r) }
+        }
+        if (onAvant != null || onApres != null) {
+            BoutonSigne("‹", "Jour précédent", onAvant)
+            BoutonSigne("›", "Jour suivant", onApres)
+        }
     }
     val message = etat.message ?: if (etat.exemple) "Journal d’exemple. Ajoutez le lien de votre dossier pCloud dans les réglages." else null
     if (message != null) Text(
-        message, Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().panneau(AMBRE).padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-        style = MaterialTheme.typography.bodyMedium,
+        message, Modifier.padding(horizontal = MARGE, vertical = 6.dp).fillMaxWidth().panneau().padding(16.dp, 12.dp),
+        style = MaterialTheme.typography.bodyMedium, color = AMBRE,
     )
     Box(Modifier.weight(1f)) {
         val fiches = journal?.liste(rubrique).orEmpty()
@@ -128,37 +147,37 @@ fun EcranListe(
             "Aucun journal pour l’instant.", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         // Une position par jour et par rubrique : on retrouve sa place en revenant d'une fiche.
-        val position = rememberSaveable(journal?.jour, rubrique, saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
-            androidx.compose.foundation.lazy.LazyListState()
+        val position = rememberSaveable(journal?.jour, rubrique, saver = LazyListState.Saver) { LazyListState() }
+        LazyColumn(Modifier.fillMaxSize(), position, contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
+            itemsIndexed(fiches) { i, fiche ->
+                val grande = i % RYTHME == 0
+                if (grande) GrandeCarte(fiche, rubrique) { onFiche(i) } else Ligne(fiche, rubrique) { onFiche(i) }
+                if (!grande && (i + 1) % RYTHME != 0 && i < fiches.lastIndex) HorizontalDivider(Modifier.padding(horizontal = MARGE))
+            }
         }
-        LazyColumn(Modifier.fillMaxSize(), position, contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            itemsIndexed(fiches) { i, fiche -> CarteFiche(i + 1, fiche, rubrique) { onFiche(i) } }
-            if (journal != null && journal.ecartes.isNotEmpty()) item { Ecartes(journal) }
-        }
-    }
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        for (r in Rubrique.entries) Onglet(r.nom, r == rubrique, Modifier.weight(1f)) { onRubrique(r) }
     }
 }
 
 @Composable
-private fun CarteFiche(rang: Int, fiche: Fiche, rubrique: Rubrique, onClic: () -> Unit) {
-    val genre = genre(fiche.categorie)
-    Row(
-        Modifier.fillMaxWidth().panneau(genre.couleur).clickable(onClick = onClic).semantics(mergeDescendants = true) {}
-            .padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("$rang", Modifier.widthIn(min = 26.dp), fontFamily = CHIFFRES, fontWeight = FontWeight.Black, fontSize = 22.sp, color = genre.couleur)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(fiche.titre, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(fiche.enBref, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Repere(fiche, rubrique)
-        }
+private fun GrandeCarte(fiche: Fiche, rubrique: Rubrique, onClic: () -> Unit) = Column(
+    Modifier.fillMaxWidth().clickable(onClick = onClic).semantics(mergeDescendants = true) {}.padding(MARGE, 12.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    Photo(fiche, Modifier.padding(bottom = 4.dp).fillMaxWidth().aspectRatio(16f / 10f).clip(FORME), 52.dp)
+    Repere(fiche, rubrique)
+    Text(fiche.titre, fontSize = 25.sp, lineHeight = 31.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun Ligne(fiche: Fiche, rubrique: Rubrique, onClic: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClick = onClic).semantics(mergeDescendants = true) {}.padding(MARGE, 16.dp),
+    horizontalArrangement = Arrangement.spacedBy(16.dp),
+) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Repere(fiche, rubrique)
+        Text(fiche.titre, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
     }
+    Photo(fiche, Modifier.size(104.dp).clip(FORME_VIGNETTE), 32.dp)
 }
 
 /** Genre et ampleur : nombre de recherches en France, nombre de pays pour le monde. */
@@ -167,81 +186,118 @@ private fun Repere(fiche: Fiche, rubrique: Rubrique) {
     val genre = genre(fiche.categorie)
     val ampleur = if (rubrique == Rubrique.FRANCE) "${volume(fiche.volumeFrance)} recherches" else "${fiche.pays.size} pays"
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(genre.nom, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = genre.couleur)
-        Text(ampleur, style = MaterialTheme.typography.labelMedium, fontFamily = CHIFFRES, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(genre.nom, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = genre.couleur)
+        Text(ampleur, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
+/** La photo du sujet. Sans photo ou sans réseau, un fond à la couleur du genre ; un ▶ annonce une vidéo. */
 @Composable
-private fun Ecartes(journal: Journal) = Volet("Sujets écartés", journal.ecartes.size) {
-    Column(Modifier.fillMaxWidth().panneau().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        for (e in journal.ecartes) Column {
-            Text(e.nom, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-            Text(e.raison, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+private fun Photo(fiche: Fiche, modifier: Modifier, lecture: Dp?) = Box(
+    modifier.background(genre(fiche.categorie).couleur.copy(alpha = 0.22f).compositeOver(MaterialTheme.colorScheme.surfaceContainer)),
+    contentAlignment = Alignment.Center,
+) {
+    if (fiche.image != null) AsyncImage(fiche.image.url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = CADRAGE)
+    if (fiche.video != null && lecture != null) Lecture(lecture)
+}
+
+@Composable
+private fun Lecture(taille: Dp) = Canvas(Modifier.size(taille)) {
+    drawCircle(Color.Black.copy(alpha = 0.62f))
+    val (l, h) = size
+    drawPath(Path().apply { moveTo(l * 0.40f, h * 0.30f); lineTo(l * 0.72f, h * 0.50f); lineTo(l * 0.40f, h * 0.70f); close() }, Color.White)
 }
 
 // --- Fiche ------------------------------------------------------------------
 
 @Composable
-fun EcranFiche(fiche: Fiche, rang: Int, rubrique: Rubrique, onRetour: () -> Unit) = Column(Modifier.fillMaxSize()) {
-    val genre = genre(fiche.categorie)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        BoutonSigne("←", "Retour", onRetour)
-        Text("n° $rang · ${rubrique.nom}", fontFamily = CHIFFRES, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Repere(fiche, rubrique)
-        Text(fiche.titre, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Encadre("En bref", fiche.enBref, genre.couleur)
-        Encadre("Pourquoi on en parle", fiche.pourquoi, MaterialTheme.colorScheme.primary)
-        for (paragraphe in fiche.article) TexteFiche(paragraphe)
-        Sources(fiche)
-        Volet("Recherches et pays", null) {
-            Column(Modifier.fillMaxWidth().panneau().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(fiche.recherches.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    fiche.pays.joinToString(", ") { Locale.Builder().setRegion(it).build().getDisplayCountry(Locale.FRENCH) },
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text("${volume(fiche.volumeMonde)} recherches au total", style = MaterialTheme.typography.bodySmall, fontFamily = CHIFFRES)
-            }
+fun EcranFiche(fiche: Fiche, rubrique: Rubrique, onRetour: () -> Unit) =
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+        Box {
+            if (fiche.image != null) Photo(fiche, Modifier.fillMaxWidth().aspectRatio(4f / 3f), null)
+            Box(
+                Modifier.padding(12.dp).size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(role = Role.Button, onClick = onRetour).semantics { contentDescription = "Retour" },
+                contentAlignment = Alignment.Center,
+            ) { Text("←", Modifier.clearAndSetSemantics {}, fontSize = 22.sp, color = Color.White) }
         }
-        Text(
-            "Texte écrit par une intelligence artificielle à partir des articles cités. Une erreur reste possible.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(Modifier.padding(horizontal = MARGE), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            if (fiche.image != null) Text(
+                "Photo : ${fiche.image.site}", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Repere(fiche, rubrique)
+                Text(
+                    fiche.titre, Modifier.semantics { heading() },
+                    fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.6).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Text(fiche.enBref, fontSize = 20.sp, lineHeight = 29.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().panneau().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Pourquoi on en parle", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = genre(fiche.categorie).couleur)
+                Text(fiche.pourquoi, fontSize = 17.sp, lineHeight = 25.sp)
+            }
+            fiche.article.forEachIndexed { i, paragraphe ->
+                TexteFiche(paragraphe)
+                if (i == 0 && fiche.video != null) CarteVideo(fiche.video)
+            }
+            Sources(fiche)
+            Volet("Recherches et pays") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(fiche.recherches.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        fiche.pays.joinToString(", ") { Locale.Builder().setRegion(it).build().getDisplayCountry(Locale.FRENCH) },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text("${volume(fiche.volumeMonde)} recherches au total", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Text(
+                "Texte écrit par une intelligence artificielle à partir des articles cités. Une erreur reste possible.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+/** La vignette et le titre de la vidéo ; un appui l'ouvre dans YouTube ou Dailymotion. */
+@Composable
+private fun CarteVideo(video: Video) {
+    val ouvrir = ouvrirLien(video.url)
+    Column(Modifier.fillMaxWidth().panneau().clickable(role = Role.Button, onClickLabel = "Ouvrir la vidéo", onClick = ouvrir)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black), contentAlignment = Alignment.Center) {
+            AsyncImage(video.vignette, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Lecture(60.dp)
+        }
+        Column(Modifier.padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(video.titre, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("Vidéo sur ${video.site}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
 @Composable
-private fun Encadre(titre: String, texte: String, couleur: Color) = Column(
-    Modifier.fillMaxWidth().panneau(couleur).padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
-) {
-    Text(titre, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = couleur)
-    Text(texte, style = MaterialTheme.typography.bodyLarge)
-}
-
-@Composable
-private fun Sources(fiche: Fiche) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    val liens = LocalUriHandler.current
+private fun Sources(fiche: Fiche) = Column {
     Text(
-        if (fiche.sources.size == 1) "Une seule source" else "Sources", style = MaterialTheme.typography.titleSmall,
+        if (fiche.sources.size == 1) "Une seule source" else "Sources", Modifier.padding(top = 8.dp, bottom = 4.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold,
         color = if (fiche.sources.size == 1) AMBRE else MaterialTheme.colorScheme.primary,
     )
-    for (source in fiche.sources) Column(
-        Modifier.fillMaxWidth().panneau().heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Ouvrir l’article") {
-            if (source.url.startsWith("https://") || source.url.startsWith("http://")) runCatching { liens.openUri(source.url) }
-        }.padding(horizontal = 16.dp, vertical = 10.dp),
-    ) {
-        Text(source.site, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-        Text(source.titre, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    fiche.sources.forEachIndexed { i, source ->
+        if (i > 0) HorizontalDivider()
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Ouvrir l’article", onClick = ouvrirLien(source.url))
+                .padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(source.site, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(source.titre, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
+}
+
+@Composable
+private fun ouvrirLien(url: String): () -> Unit {
+    val liens = LocalUriHandler.current
+    return { if (url.startsWith("https://") || url.startsWith("http://")) runCatching { liens.openUri(url) } }
 }
 
 // --- Réglages ---------------------------------------------------------------
@@ -268,16 +324,8 @@ fun EcranReglages(onLien: (String) -> String?, onRetour: () -> Unit) {
 
 // --- Éléments communs -------------------------------------------------------
 
-/** Panneau à trait fin. Une teinte le colore légèrement et marque son bord gauche. */
 @Composable
-private fun Modifier.panneau(teinte: Color? = null): Modifier {
-    val fond = MaterialTheme.colorScheme.surfaceContainer
-    val trait = MaterialTheme.colorScheme.outlineVariant
-    return clip(FORME)
-        .background(teinte?.copy(alpha = 0.10f)?.compositeOver(fond) ?: fond)
-        .border(1.dp, teinte?.copy(alpha = 0.35f) ?: trait, FORME)
-        .drawBehind { if (teinte != null) drawRect(teinte, size = Size(4.dp.toPx(), size.height)) }
-}
+private fun Modifier.panneau(): Modifier = clip(FORME).background(MaterialTheme.colorScheme.surfaceContainer)
 
 @Composable
 private fun BoutonSigne(signe: String, description: String, onClic: (() -> Unit)?) = TextButton(
@@ -285,28 +333,30 @@ private fun BoutonSigne(signe: String, description: String, onClic: (() -> Unit)
 ) { Text(signe, Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
 
 @Composable
-private fun Onglet(nom: String, choisi: Boolean, modifier: Modifier, onClic: () -> Unit) = Box(
-    modifier.heightIn(min = 48.dp).clip(CircleShape)
-        .background(if (choisi) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-        .border(1.dp, if (choisi) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
-        .selectable(choisi, role = Role.Tab, onClick = onClic),
+private fun Onglet(nom: String, choisi: Boolean, onClic: () -> Unit) = Box(
+    Modifier.heightIn(min = 48.dp).selectable(choisi, role = Role.Tab, onClick = onClic),
     contentAlignment = Alignment.Center,
-) { Text(nom, style = MaterialTheme.typography.labelLarge, color = if (choisi) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) }
+) {
+    Text(
+        nom, Modifier.clip(CircleShape).background(if (choisi) MaterialTheme.colorScheme.primary else Color.Transparent).padding(16.dp, 7.dp),
+        fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+        color = if (choisi) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
 
 /** Menu déroulant, fermé au départ. */
 @Composable
-private fun Volet(titre: String, nombre: Int?, contenu: @Composable () -> Unit) {
+private fun Volet(titre: String, contenu: @Composable () -> Unit) {
     var ouvert by rememberSaveable(titre) { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             Modifier.fillMaxWidth().panneau().heightIn(min = 48.dp).clickable(role = Role.Button) { ouvert = !ouvert }
                 .semantics(mergeDescendants = true) { stateDescription = if (ouvert) "Ouvert" else "Fermé" }
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(titre, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            if (nombre != null) Text("$nombre", fontFamily = CHIFFRES, style = MaterialTheme.typography.titleSmall)
-            Text(if (ouvert) "  ⌃" else "  ⌄", Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.primary)
+            Text(titre, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (ouvert) "⌃" else "⌄", Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (ouvert) contenu()
     }

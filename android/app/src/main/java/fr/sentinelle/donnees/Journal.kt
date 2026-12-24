@@ -2,6 +2,7 @@ package fr.sentinelle.donnees
 
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -24,7 +25,6 @@ data class Journal(
     val fiches: List<Fiche>,
     val france: List<Int>,
     val monde: List<Int>,
-    val ecartes: List<Ecarte> = emptyList(),
 ) {
     fun liste(rubrique: Rubrique): List<Fiche> =
         (if (rubrique == Rubrique.FRANCE) france else monde).mapNotNull(fiches::getOrNull)
@@ -38,6 +38,8 @@ data class Fiche(
     val article: List<String>,
     val categorie: String,
     val sources: List<Source>,
+    val image: Image? = null,
+    val video: Video? = null,
     val recherches: List<String> = emptyList(),
     val pays: List<String> = emptyList(),
     @SerialName("volume_france") val volumeFrance: Int = 0,
@@ -47,14 +49,19 @@ data class Fiche(
 @Serializable
 data class Source(val site: String, val titre: String, val url: String)
 
+/** Photo affichée depuis le site du journal qui la publie. */
 @Serializable
-data class Ecarte(val nom: String, val raison: String, val volume: Int = 0)
+data class Image(val url: String, val site: String)
+
+@Serializable
+data class Video(val url: String, val titre: String, val site: String, val vignette: String)
 
 enum class Rubrique(val nom: String) { FRANCE("France"), MONDE("Monde") }
 
-/** JJ/MM/AA ; le texte d'origine s'il est illisible. */
-fun dateCourte(jour: String): String =
-    runCatching { LocalDate.parse(jour).format(DateTimeFormatter.ofPattern("dd/MM/yy")) }.getOrDefault(jour)
+/** « Mercredi 23 décembre » ; le texte d'origine s'il est illisible. */
+fun dateLongue(jour: String): String = runCatching {
+    LocalDate.parse(jour).format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)).replaceFirstChar { it.titlecase(Locale.FRENCH) }
+}.getOrDefault(jour)
 
 /** « 100 000+ » : Google arrondit vers le bas. */
-fun volume(nombre: Int): String = "%,d".format(java.util.Locale.ROOT, nombre).replace(',', '\u202F') + "+"
+fun volume(nombre: Int): String = "%,d".format(Locale.ROOT, nombre).replace(',', '\u202F') + "+"

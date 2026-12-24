@@ -1,7 +1,11 @@
 package fr.sentinelle
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -16,19 +20,29 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import coil3.ColorImage
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.asImage
+import coil3.decode.DataSource
+import coil3.intercept.Interceptor
+import coil3.request.SuccessResult
 import fr.sentinelle.donnees.Dossier
 import fr.sentinelle.donnees.FORMAT
 import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Kiosque
 import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.ui.Application
+import fr.sentinelle.ui.EcranFiche
 import fr.sentinelle.ui.JournalViewModel
 import fr.sentinelle.ui.Reglages
 import fr.sentinelle.ui.ThemeSentinelle
 import java.io.File
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -55,6 +69,19 @@ class EcransTest {
         ecran.setContent { ThemeSentinelle { Application(modele) } }
     }
 
+    /** Aucun accès au réseau pendant les tests ; les vraies photos sont chargées seulement pour les captures. */
+    @Before
+    fun photos() = SingletonImageLoader.setUnsafe { contexte ->
+        ImageLoader.Builder(contexte).components {
+            add(Interceptor { chaine ->
+                val image = if (System.getenv("CAPTURES") == null) null else runCatching {
+                    URL(chaine.request.data.toString()).openStream().use(BitmapFactory::decodeStream).asImage()
+                }.getOrNull()
+                SuccessResult(image ?: ColorImage(0xFF555555.toInt()), chaine.request, DataSource.MEMORY)
+            })
+        }.coroutineContext(Dispatchers.Unconfined).build()
+    }
+
     /** Image de l'écran, écrite seulement si la variable CAPTURES donne un dossier. */
     private fun capturer(nom: String) {
         val dossier = System.getenv("CAPTURES") ?: return
@@ -68,12 +95,15 @@ class EcransTest {
         ouvrir()
         val premiere = exemple.liste(Rubrique.FRANCE).first()
         capturer("1-france")
+        ecran.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(exemple.liste(Rubrique.FRANCE)[3].titre))
+        capturer("1-france-suite")
+        ecran.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(premiere.titre))
         ecran.onNodeWithText(premiere.titre).performClick()
-        ecran.onNodeWithText("Pourquoi on en parle").assertIsDisplayed()
+        ecran.onNodeWithText("Pourquoi on en parle").assertExists()
         capturer("2-fiche")
         ecran.onNodeWithText("Recherches et pays").performScrollTo().performClick()
         capturer("3-fiche-bas")
-        ecran.onNodeWithContentDescription("Retour").performClick()
+        ecran.onNodeWithContentDescription("Retour").performScrollTo().performClick()
         ecran.onNodeWithText(premiere.titre).assertIsDisplayed()
         ecran.onNodeWithText("Monde").performClick()
         ecran.onNodeWithText(exemple.liste(Rubrique.MONDE).first().titre).assertIsDisplayed()
@@ -81,13 +111,24 @@ class EcransTest {
     }
 
     @Test
-    fun `les sujets ecartes sont fermes, puis montrent leur raison`() {
-        ouvrir()
-        ecran.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Sujets écartés"))
-        ecran.onNodeWithText(exemple.ecartes.first().nom).assertDoesNotExist()
-        ecran.onNodeWithText("Sujets écartés").performClick()
-        ecran.onNodeWithText(exemple.ecartes.first().nom).assertExists()
-        capturer("5-ecartes")
+    fun `la video s'ouvre depuis la fiche`() {
+        val ouverts = mutableListOf<String>()
+        val liens = object : UriHandler { override fun openUri(uri: String) { ouverts += uri } }
+        val fiche = exemple.fiches.first { it.video != null }
+        ecran.setContent { CompositionLocalProvider(LocalUriHandler provides liens) { ThemeSentinelle { EcranFiche(fiche, Rubrique.FRANCE) {} } } }
+        ecran.onNodeWithText(fiche.video!!.titre).performScrollTo()
+        capturer("5-video")
+        ecran.onNodeWithText(fiche.video.titre).performClick()
+        assertEquals(listOf(fiche.video.url), ouverts)
+    }
+
+    @Test
+    fun `un journal sans photo ni video reste lisible`() {
+        val fiche = exemple.fiches.first().copy(image = null, video = null)
+        ecran.setContent { ThemeSentinelle { EcranFiche(fiche, Rubrique.FRANCE) {} } }
+        ecran.onNodeWithText(fiche.titre).assertIsDisplayed()
+        ecran.onNodeWithText("Photo :", substring = true).assertDoesNotExist()
+        capturer("6-sans-photo")
     }
 
     @Test

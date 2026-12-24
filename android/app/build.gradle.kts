@@ -11,8 +11,8 @@ android {
         applicationId = "fr.sentinelle"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
     // La clé de signature reste sur le PC.
     buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
@@ -32,6 +32,8 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.serialization.json)
     implementation(libs.coroutines.android)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
