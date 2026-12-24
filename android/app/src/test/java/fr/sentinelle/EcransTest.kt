@@ -31,9 +31,11 @@ import fr.sentinelle.donnees.Dossier
 import fr.sentinelle.donnees.FORMAT
 import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Kiosque
+import fr.sentinelle.donnees.LIEN_APK
 import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.donnees.Video
 import fr.sentinelle.ui.Application
+import fr.sentinelle.ui.BandeauVersion
 import fr.sentinelle.ui.EcranFiche
 import fr.sentinelle.ui.JournalViewModel
 import fr.sentinelle.ui.Reglages
@@ -66,9 +68,9 @@ class EcransTest {
     }
     private val reglages = object : Reglages { override var lien: String? = null }
 
-    private fun ouvrir(dossier: Dossier = FauxDossier(emptyMap())) {
+    private fun ouvrir(dossier: Dossier = FauxDossier(emptyMap()), nouvelleVersion: String? = null) {
         val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), reglages, { exemple }, { dossier }, Dispatchers.Unconfined)
-        ecran.setContent { ThemeSentinelle { Application(modele) } }
+        ecran.setContent { ThemeSentinelle { Application(modele, nouvelleVersion) } }
     }
 
     /** Aucun accès au réseau pendant les tests ; les vraies photos sont chargées seulement pour les captures. */
@@ -133,6 +135,22 @@ class EcransTest {
         assertEquals("https://www.youtube.com/embed/abc-efg_ijk?autoplay=1&playsinline=1&rel=0&hl=fr", lecteurIntegre("https://www.youtube.com/watch?v=abc-efg_ijk"))
         assertNull(lecteurIntegre("https://www.youtube.com.exemple.fr/watch?v=abc-efg_ijk"))
         assertNull(lecteurIntegre("https://exemple.fr/video"))
+    }
+
+    @Test
+    fun `le bandeau de nouvelle version ouvre le telechargement`() {
+        val ouverts = mutableListOf<String>()
+        val liens = object : UriHandler { override fun openUri(uri: String) { ouverts += uri } }
+        ecran.setContent { CompositionLocalProvider(LocalUriHandler provides liens) { BandeauVersion("9.1") } }
+        ecran.onNodeWithText("Télécharger").performClick()
+        assertEquals(listOf(LIEN_APK), ouverts)
+    }
+
+    @Test
+    fun `l'accueil signale une nouvelle version`() {
+        ouvrir(nouvelleVersion = "9.1")
+        ecran.onNodeWithText("Nouvelle version 9.1 disponible").assertIsDisplayed()
+        capturer("7-version")
     }
 
     @Test

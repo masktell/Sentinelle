@@ -7,18 +7,34 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
 import androidx.core.content.edit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import fr.sentinelle.donnees.FORMAT
 import fr.sentinelle.donnees.Kiosque
+import fr.sentinelle.donnees.Memoire
+import fr.sentinelle.donnees.NouvelleVersion
 import fr.sentinelle.ui.Application
 import fr.sentinelle.ui.JournalViewModel
 import fr.sentinelle.ui.Reglages
 import fr.sentinelle.ui.ThemeSentinelle
 import java.io.File
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val nouvelleVersion by lazy {
+        val preferences = getSharedPreferences("version", MODE_PRIVATE)
+        val memoire = object : Memoire {
+            override var texte: String?
+                get() = preferences.getString("publiee", null)
+                set(valeur) = preferences.edit { putString("publiee", valeur) }
+        }
+        NouvelleVersion(packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(), memoire)
+    }
+
     private val modele: JournalViewModel by viewModels {
         viewModelFactory {
             initializer {
@@ -40,7 +56,15 @@ class MainActivity : ComponentActivity() {
         val barre = SystemBarStyle.dark(Color.TRANSPARENT) // le thème est toujours sombre
         enableEdgeToEdge(barre, barre)
         super.onCreate(savedInstanceState)
-        setContent { ThemeSentinelle { Application(modele) } }
+        setContent {
+            val version by nouvelleVersion.nom.collectAsStateWithLifecycle()
+            ThemeSentinelle { Application(modele, version) }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch { nouvelleVersion.chercher() }
     }
 
     override fun onRestart() {

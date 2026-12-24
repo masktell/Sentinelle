@@ -78,7 +78,7 @@ private const val RYTHME = 4
 private val CADRAGE = BiasAlignment(0f, -0.4f)
 
 @Composable
-fun Application(modele: JournalViewModel) {
+fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
     val etat by modele.etat.collectAsStateWithLifecycle()
     var rubrique by rememberSaveable { mutableStateOf(Rubrique.FRANCE) }
     var jour by rememberSaveable { mutableStateOf<String?>(null) }
@@ -100,7 +100,7 @@ fun Application(modele: JournalViewModel) {
                     EcranFiche(fiche, rubrique) { rang = -1 }
                 }
                 else -> EcranListe(
-                    etat, journal, rubrique,
+                    etat, journal, rubrique, nouvelleVersion,
                     onRubrique = { rubrique = it },
                     onAvant = etat.journaux.getOrNull(place + 1)?.let { { jour = it.jour } },
                     onApres = etat.journaux.getOrNull(place - 1)?.let { { jour = it.jour } },
@@ -115,7 +115,7 @@ fun Application(modele: JournalViewModel) {
 
 @Composable
 fun EcranListe(
-    etat: Etat, journal: Journal?, rubrique: Rubrique, onRubrique: (Rubrique) -> Unit,
+    etat: Etat, journal: Journal?, rubrique: Rubrique, nouvelleVersion: String?, onRubrique: (Rubrique) -> Unit,
     onAvant: (() -> Unit)?, onApres: (() -> Unit)?, onFiche: (Int) -> Unit, onActualiser: () -> Unit, onReglages: () -> Unit,
 ) = Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -136,6 +136,7 @@ fun EcranListe(
             BoutonSigne("›", "Jour suivant", onApres)
         }
     }
+    if (nouvelleVersion != null) BandeauVersion(nouvelleVersion)
     val message = etat.message ?: if (etat.exemple) "Journal d’exemple. Ajoutez le lien de votre dossier pCloud dans les réglages." else null
     if (message != null) Text(
         message, Modifier.padding(horizontal = MARGE, vertical = 6.dp).fillMaxWidth().panneau().padding(16.dp, 12.dp),

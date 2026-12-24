@@ -14,6 +14,12 @@ Un robot relève les recherches Google les plus fréquentes de la veille, lit la
 
 Les fiches sont écrites par une intelligence artificielle à partir des articles cités. Une erreur reste possible.
 
+## Installer l'application
+
+Sur un téléphone Android, télécharger [sentinelle.apk](https://github.com/masktell/Sentinelle/releases/latest/download/sentinelle.apk), puis l'ouvrir.
+
+Quand une nouvelle version existe, un bandeau orange s'affiche en haut de l'accueil. Toucher « Télécharger », ouvrir le fichier, puis « Mettre à jour ». Les réglages sont gardés. Le navigateur peut prévenir que le fichier est « potentiellement dangereux », car il ne vient pas du Play Store.
+
 ## Mise en route
 
 1. Dans pCloud, créer un dossier pour les journaux, puis deux liens : un **lien de dépôt** (pour y ajouter des fichiers) et un **lien de lecture**.

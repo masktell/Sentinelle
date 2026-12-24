@@ -5,7 +5,8 @@
 - `preparateur/` : le robot, en Python, lancé par GitHub Actions ;
 - `android/` : l'application, en Kotlin et Compose ;
 - `donnees/etat.json` : les dépenses du mois et la liste des journaux déposés ;
-- `outils/compiler.sh` : teste et compile l'application.
+- `outils/compiler.sh` : teste et compile l'application ;
+- `outils/publier-apk.sh` : publie la version sur GitHub.
 
 Le dépôt ne contient ni clé, ni lien pCloud.
 
@@ -57,6 +58,10 @@ Onglet Actions, « Préparateur », « Run workflow », depuis `main` :
 | `normal` | prépare et dépose le journal | oui |
 
 Un journal déjà déposé n'est pas refait, sauf si « refaire » est coché. Le journal est toujours celui de la veille, de minuit à minuit, heure de Paris.
+
+## Publier une version de l'application
+
+Augmenter `versionCode` et `versionName` dans `android/app/build.gradle.kts`, envoyer le code sur `main`, puis lancer `outils/publier-apk.sh "Les nouveautés"`. À chaque ouverture, l'application lit la dernière version publiée sur GitHub et la signale si elle est plus récente que la sienne.
 
 ## Les fichiers déposés
 
