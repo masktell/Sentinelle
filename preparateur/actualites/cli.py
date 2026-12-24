@@ -17,7 +17,7 @@ from .edition import en_json, fichier_index, fichier_jour, preparer
 from .etat import charger, enregistrer
 from .ia import MODELE, TARIFS, Compteur, ErreurIA, IaClaude, PlafondAtteint
 from .pcloud import DepotPcloud, ErreurDepot
-from .tendances import ErreurTendances, a_classer, collecter, reunir
+from .tendances import ErreurTendances, collecter, reunir
 
 RACINE = Path(__file__).resolve().parents[2]
 PARIS = ZoneInfo("Europe/Paris")
@@ -77,7 +77,7 @@ def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE) -> No
     ia = IaClaude(anthropic.Anthropic(api_key=_secret("ANTHROPIC_API_KEY")), Compteur(avant, noter), modele)
     try:
         tendances = collecter(time.sleep)
-        edition = preparer(ia, Presse(), a_classer(reunir(tendances)), jour, maintenant)
+        edition = preparer(ia, Presse(), reunir(tendances), jour, maintenant)
         if not edition.choisis():
             raise ErreurTendances("Aucune fiche n'a pu être écrite.")
         nom, contenu = fichier_jour(edition, jour, len(tendances), maintenant)

@@ -1,0 +1,328 @@
+"""Tests sans réseau ni clé."""
+import json
+from datetime import date, datetime, timezone
+from types import SimpleNamespace
+from urllib.parse import parse_qs, quote, urlsplit
+
+import pytest
+
+from actualites import articles, cli, edition, ia, redaction, tendances
+from actualites.articles import Article, Presse
+from actualites.etat import Etat, charger, enregistrer
+from actualites.tendances import Refus, Sujet, Tendance
+
+JOUR = date(2026, 12, 23)
+MAINTENANT = datetime(2026, 12, 24, 2, tzinfo=timezone.utc)
+
+
+def page_trends(*lignes):
+    donnees = [None, [[nom, None, "FR", [0], None, None, volume, None, 100, liees] for nom, volume, liees in lignes]]
+    return f"<script>AF_initDataCallback({{key: 'ds:0', hash: '2', data:{json.dumps(donnees)}, sideChannel: {{}}}});</script>"
+
+
+# --- Tendances ---
+
+
+def test_extraire_lit_nom_volume_et_recherches_liees():
+    assert tendances.extraire(page_trends(("pantin", 2000, ["jumelles"])), "FR") == [Tendance("FR", "pantin", 2000, ("jumelles",))]
+
+
+def test_page_changee_est_signalee():
+    with pytest.raises(tendances.ErreurTendances):
+        tendances.extraire("<html></html>", "FR")
+
+
+def test_collecte_ralentit_apres_un_refus_puis_reprend():
+    refus, attentes = iter([Refus("302")]), []
+
+    def lire(pays):
+        if pays == "US" and (e := next(refus, None)):
+            raise e
+        return page_trends((pays, 100, None))
+
+    resultat = tendances.collecter(attentes.append, lire)
+    assert len(resultat) == len(tendances.PAYS)
+    assert tendances.REPOS in attentes
+
+
+def test_collecte_garde_ce_qui_est_lu_quand_google_bloque():
+    lus = []
+
+    def lire(pays):
+        if len(lus) == 40:
+            raise Refus("302")
+        lus.append(pays)
+        return page_trends((pays, 100, None))
+
+    assert len(tendances.collecter(lambda _: None, lire)) == 40
+
+
+def test_collecte_sans_la_france_echoue():
+    def lire(pays):
+        if pays == "FR":
+            raise OSError("panne")
+        return page_trends((pays, 100, None))
+
+    with pytest.raises(tendances.ErreurTendances):
+        tendances.collecter(lambda _: None, lire)
+
+
+def test_reunir_ignore_accents_et_majuscules():
+    [s] = tendances.reunir({"FR": [Tendance("FR", "Météo", 100)], "BE": [Tendance("BE", "meteo", 50)]})
+    assert s.volumes == {"FR": 100, "BE": 50}
+
+
+def test_a_classer_garde_un_sujet_present_dans_beaucoup_de_pays():
+    gros = [Sujet(f"g{i}", {"US": 10_000 + i}) for i in range(30)]
+    partout = Sujet("finale", {f"P{i}": 10 for i in range(20)})
+    assert partout in tendances.a_classer([*gros, partout], 5, 10)
+
+
+# --- Articles ---
+
+
+def flux(*urls, date_="Wed, 23 Dec 2026 20:00:00 GMT"):
+    items = "".join(
+        f"<item><title>T</title><link>http://www.bing.com/news/apiclick.aspx?url={quote(u, safe='')}</link><pubDate>{date_}</pubDate></item>"
+        for u in urls
+    )
+    return f"<rss><channel>{items}</channel></rss>"
+
+
+def texte_long(marque):
+    return f"<article><p>{marque} " + "mot " * 300 + "</p></article>"
+
+
+class FauxWeb:
+    def __init__(self, resultats, pages):
+        self.resultats, self.pages, self.demandes = resultats, pages, []
+
+    def __call__(self, url):
+        self.demandes.append(url)
+        if "bing.com" in url:
+            q = parse_qs(urlsplit(url).query)
+            return self.resultats.get((q["q"][0], q["setlang"][0]), flux())
+        if url.endswith("/robots.txt"):
+            return self.pages.get(url, "")
+        if url not in self.pages:
+            raise OSError("403")
+        return self.pages[url]
+
+
+def test_on_continue_jusqu_a_un_article_lisible():
+    bloques = [f"https://bloque{i}.fr/a" for i in range(12)]
+    web = FauxWeb(
+        {("pantin", "fr"): flux(*bloques), ("pantin", "en"): flux("https://libre.com/a")}, {"https://libre.com/a": texte_long("un")}
+    )
+    lus = Presse(web).lire([("pantin", "fr"), ("pantin", "en")], MAINTENANT)
+    assert [a.url for a in lus] == ["https://libre.com/a"]
+
+
+def test_cinq_articles_au_plus_et_de_sites_differents():
+    urls = ["https://s0.fr/bis"] + [f"https://s{i}.fr/a" for i in range(9)]
+    web = FauxWeb({("x", "fr"): flux(*urls)}, {u: texte_long(u) for u in urls})
+    lus = Presse(web).lire([("x", "fr"), ("y", "fr")], MAINTENANT)
+    assert len(lus) == 5 == len({a.site for a in lus})
+    assert not any("q=y" in u for u in web.demandes)
+
+
+def test_robots_txt_est_respecte():
+    web = FauxWeb({("x", "fr"): flux("https://non.fr/a")}, {"https://non.fr/a": texte_long("a"), "https://non.fr/robots.txt": "User-agent: *\nDisallow: /"})
+    assert Presse(web).lire([("x", "fr")], MAINTENANT) == []
+    assert "https://non.fr/a" not in web.demandes
+
+
+def test_vieux_articles_et_adresses_locales_ignores():
+    web = FauxWeb({("x", "fr"): flux("https://a.fr/a", date_="Tue, 01 Dec 2026 20:00:00 GMT"), ("y", "fr"): flux("http://127.0.0.1/a", "http://localhost/a", "file:///etc/passwd")}, {})
+    assert Presse(web).lire([("x", "fr"), ("y", "fr")], MAINTENANT) == []
+
+
+def test_extraire_texte_laisse_menus_et_scripts():
+    page = "<nav><p>" + "menu " * 40 + "</p></nav><article><p>" + "Le fait &eacute;tabli. " * 40 + "</p><script><p>" + "x " * 60 + "</p></script></article>"
+    texte = articles.extraire_texte(page)
+    assert texte.startswith("Le fait établi.") and "menu" not in texte and "x x" not in texte
+
+
+# --- Regroupement, fiches, édition ---
+
+
+class FausseIa:
+    """Répond selon la demande ; `fiches` : nom de l'événement -> fiche ou liste de fiches successives."""
+
+    def __init__(self, groupes=None, fiches=None, doublons=()):
+        self.groupes, self.fiches, self.doublons, self.ecrites = groupes, fiches or {}, list(doublons), []
+
+    def demander(self, systeme, message, schema):
+        if schema is redaction.SCHEMA_GROUPES:
+            return self.groupes or {"evenements": [], "pratiques": []}
+        if schema is redaction.SCHEMA_DOUBLONS:
+            return {"groupes": self.doublons.pop(0) if self.doublons else []}
+        nom = message.splitlines()[0].removeprefix("SUJET : ")
+        self.ecrites.append(nom)
+        return self.fiches.get(nom) or fiche(nom)
+
+
+def fiche(titre, **autres):
+    return {
+        "actualite": True, "raison": "", "categorie": "sport", "titre": titre, "en_bref": "b", "pourquoi": "p",
+        "article": ["a", "b", "c"], "sources_utilisees": [1],
+    } | autres
+
+
+class FaussePresse:
+    def __init__(self, sans=()):
+        self.sans = sans
+
+    def lire(self, recherches, maintenant):
+        return [] if recherches[0][0] in self.sans else [Article("https://a.fr", "T", "a.fr", "texte")]
+
+
+def groupe(numeros, nom, mots_cles=()):
+    return {"numeros": numeros, "nom": nom, "recherche_fr": nom, "recherche_origine": nom, "langue_origine": "ar", "mots_cles": list(mots_cles)}
+
+
+def test_un_match_sous_plusieurs_noms_fait_un_seul_evenement():
+    sujets = [Sujet("al-ahli vs al-nassr", {"IN": 500, "FR": 20}), Sujet("الأهلي ضد النصر", {"SA": 300}), Sujet("programme tv", {"FR": 90}), Sujet("oublié", {"FR": 5})]
+    reponse = {"evenements": [groupe([1, 2, 2, 99], "Finale")], "pratiques": [{"numeros": [3, 1], "raison": "programme télé"}]}
+    evenements, ecartes = redaction.regrouper(FausseIa(reponse), sujets, JOUR)
+    assert [e.nom for e in evenements] == ["Finale", "oublié"]
+    assert evenements[0].volumes == {"IN": 500, "FR": 20, "SA": 300}
+    assert evenements[0].requetes[:2] == [("Finale", "fr"), ("Finale", "ar")]
+    assert ecartes == [{"nom": "programme tv", "volume": 90, "raison": "programme télé"}]
+
+
+def test_les_petites_formulations_rejoignent_leur_evenement():
+    reponse = {"evenements": [groupe([1], "Mort de Clint Eastwood", ["Clint Eastwood", "mule"])], "pratiques": []}
+    petits = [Sujet("clint eastwood dödsorsak", {"SE": 50}), Sujet("la mule", {"FR": 9}), Sujet("scott eastwood", {"AR": 9})]
+    [e], _ = redaction.regrouper(FausseIa(reponse), [Sujet("josey wales", {"FR": 100})], JOUR, petits)
+    assert e.volumes == {"FR": 100, "SE": 50}
+
+
+def test_une_expression_commune_a_beaucoup_de_pays_est_soumise():
+    formes = [Sujet(f"clint eastwood x{i}", {f"P{i}": 1 + i}) for i in range(8)]
+    choisis = tendances.a_classer([Sujet("gros", {"US": 999}), *formes], 1, 2)
+    assert [s for s in choisis if s in formes] == [formes[-1]]
+
+
+def sujets_france(nombre):
+    return [Sujet(f"s{i}", {"FR": 1000 - i}) for i in range(nombre)]
+
+
+def test_un_sujet_ecarte_laisse_sa_place_au_suivant():
+    client = FausseIa(fiches={"s2": fiche("", actualite=False, raison="rien de neuf")})
+    e = edition.preparer(client, FaussePresse(sans=("s0",)), sujets_france(14), JOUR, MAINTENANT)
+    assert [x.nom for x in e.france()] == ["s1", *(f"s{i}" for i in range(3, 12))]
+    assert {(x["nom"], x["raison"]) for x in e.ecartes} == {("s0", "aucun article lisible"), ("s2", "rien de neuf")}
+    assert len(client.ecrites) == len(set(client.ecrites))
+
+
+def test_deux_fiches_sur_la_meme_histoire_n_en_font_qu_une():
+    e = edition.preparer(FausseIa(doublons=[[[1, 3]]]), FaussePresse(), sujets_france(12), JOUR, MAINTENANT)
+    assert [x.nom for x in e.france()] == ["s0", "s1", *(f"s{i}" for i in range(3, 11))]
+    assert e.france()[0].france == 1998
+
+
+def test_le_monde_demande_trois_pays():
+    sujets = [Sujet("local", {"US": 9000}), Sujet("mondial", {"US": 10, "IN": 10, "BR": 10})]
+    e = edition.preparer(FausseIa(), FaussePresse(), sujets, JOUR, MAINTENANT)
+    assert [x.nom for x in e.monde()] == ["mondial"]
+    assert e.france() == []
+
+
+def test_un_sujet_suivi_partout_passe_devant_un_gros_sujet_de_peu_de_pays():
+    sujets = [Sujet("concentré", {"DE": 200, "AT": 1, "CH": 1}), Sujet("partout", {f"P{i}": 5 for i in range(20)})]
+    e = edition.preparer(FausseIa(), FaussePresse(), sujets, JOUR, MAINTENANT)
+    assert [x.nom for x in e.monde()] == ["partout", "concentré"]
+
+
+def test_fiche_incomplete_refaite_une_fois_puis_abandonnee():
+    e = redaction.Evenement("X", {"FR": 1}, ["x"])
+    client = FausseIa(fiches={"X": fiche("X", sources_utilisees=[7])})
+    with pytest.raises(ia.ErreurIA):
+        redaction.ecrire(client, e, FaussePresse().lire([("x", "fr")], MAINTENANT), JOUR)
+    assert client.ecrites == ["X", "X"]
+
+
+def test_fichiers_pour_l_application():
+    sujets = [Sujet("commun", {"FR": 50, "US": 10, "BR": 10}), Sujet("français", {"FR": 80})]
+    e = edition.preparer(FausseIa(), FaussePresse(), sujets, JOUR, MAINTENANT)
+    nom, contenu = edition.fichier_jour(e, JOUR, 70, MAINTENANT)
+    lu = json.loads(contenu)
+    assert nom.startswith("2026-12-23_journal-")
+    assert [lu["fiches"][i]["titre"] for i in lu["france"]] == ["français", "commun"]
+    assert [lu["fiches"][i]["titre"] for i in lu["monde"]] == ["commun"]
+    assert len(lu["fiches"]) == 2
+    nom, contenu = edition.fichier_index({"2026-12-22": "a", "2026-12-23": "b"}, MAINTENANT)
+    assert nom == "index-20261224T020000Z.json"
+    assert [j["jour"] for j in json.loads(contenu)["jours"]] == ["2026-12-23", "2026-12-22"]
+
+
+# --- IA : coût et plafond ---
+
+
+class FauxClient:
+    def __init__(self, texte, arret="end_turn"):
+        usage = SimpleNamespace(input_tokens=1000, output_tokens=100, cache_creation_input_tokens=0, cache_read_input_tokens=None)
+        self.reponse = SimpleNamespace(usage=usage, stop_reason=arret, content=[SimpleNamespace(type="text", text=texte)])
+        self.messages, self.appels = self, 0
+
+    def stream(self, **_):
+        self.appels += 1
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def get_final_message(self):
+        return self.reponse
+
+
+SCHEMA = redaction.SCHEMA_DOUBLONS
+
+
+def test_cout_reel_compte_meme_pour_une_reponse_rejetee():
+    totaux = []
+    client = FauxClient('{"groupes": "non"}')
+    with pytest.raises(ia.ErreurIA):
+        ia.IaClaude(client, ia.Compteur(1.0, totaux.append), "claude-sonnet-5-6").demander("s", "m", SCHEMA)
+    assert client.appels == 2
+    assert totaux == [pytest.approx(1.003), pytest.approx(1.006)]
+
+
+def test_plafond_atteint_avant_tout_envoi():
+    client = FauxClient('{"groupes": []}')
+    with pytest.raises(ia.PlafondAtteint):
+        ia.IaClaude(client, ia.Compteur(4.99, lambda _: None), "claude-sonnet-5-6").demander("s", "m", SCHEMA)
+    assert client.appels == 0
+
+
+def test_reponse_conforme():
+    assert ia.IaClaude(FauxClient('{"groupes": [[1, 2]]}'), ia.Compteur(0, lambda _: None)).demander("s", "m", SCHEMA) == {"groupes": [[1, 2]]}
+
+
+# --- État et exécution ---
+
+
+def test_etat_relu_a_l_identique_et_fichier_abime_refuse(tmp_path):
+    chemin = tmp_path / "donnees" / "etat.json"
+    assert charger(chemin) == Etat()
+    etat = Etat({"2026-12": 0.5}, {"2026-12-23": "f.json"})
+    enregistrer(etat, chemin)
+    assert charger(chemin) == etat
+    chemin.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError):
+        charger(chemin)
+
+
+def test_jour_couvert():
+    assert cli.jour_couvert(datetime(2026, 12, 24, 2, tzinfo=timezone.utc)) == JOUR
+    assert cli.jour_couvert(datetime(2026, 12, 24, 15, tzinfo=timezone.utc)) == date(2026, 12, 24)
+
+
+def test_secret_absent_arrete_tout(monkeypatch, tmp_path):
+    monkeypatch.delenv("PCLOUD_LIEN_DEPOT", raising=False)
+    with pytest.raises(cli.ErreurConfiguration):
+        cli.executer("normal", ia.MODELE, False, tmp_path)

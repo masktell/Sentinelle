@@ -1,0 +1,49 @@
+package fr.actualites.donnees
+
+import java.io.File
+import java.io.IOException
+import kotlinx.serialization.SerializationException
+
+/** Journaux gardés sur le téléphone, pour lire sans réseau. */
+class Kiosque(private val dossier: File) {
+    /** Les plus récents d'abord. Un fichier abîmé est ignoré, puis repris au prochain téléchargement. */
+    fun lire(): List<Journal> = fichiers().mapNotNull { fichier ->
+        runCatching { FORMAT.decodeFromString<Journal>(fichier.readText()) }.getOrNull()
+    }.filter { it.version == VERSION_LUE }.sortedByDescending { it.jour }
+
+    /** Télécharge les journaux qui manquent, et enlève ceux qui ont été refaits. Rend le nombre de nouveaux journaux. */
+    fun actualiser(source: Dossier): Int {
+        val distants = source.lister()
+        val nomIndex = distants.keys.filter(NOM_INDEX::matches).maxOrNull()
+            ?: throw ErreurPcloud("Le dossier ne contient encore aucun journal.", Raison.DOSSIER_VIDE)
+        val index = decoder<Index>(source.telecharger(distants.getValue(nomIndex)))
+        if (index.version != VERSION_LUE) throw ErreurPcloud("Ces journaux demandent une version plus récente de l’application.", Raison.SERVICE)
+        val attendus = index.jours.map { it.fichier }.filter { NOM_JOURNAL.matches(it) && it in distants }.take(JOURS_GARDES)
+        dossier.mkdirs()
+        val presents = fichiers().filter { runCatching { FORMAT.decodeFromString<Journal>(it.readText()) }.isSuccess }.map { it.name }.toSet()
+        val manquants = attendus.filter { it !in presents }
+        for (nom in manquants) {
+            val contenu = source.telecharger(distants.getValue(nom))
+            decoder<Journal>(contenu)
+            val provisoire = File(dossier, "$nom.tmp")
+            provisoire.writeBytes(contenu)
+            if (!provisoire.renameTo(File(dossier, nom))) throw IOException("écriture impossible")
+        }
+        fichiers().filter { it.name !in attendus }.forEach { it.delete() }
+        return manquants.size
+    }
+
+    fun vider() = fichiers().forEach { it.delete() }
+
+    private fun fichiers(): List<File> = dossier.listFiles { f -> NOM_JOURNAL.matches(f.name) }.orEmpty().toList()
+
+    private inline fun <reified T> decoder(contenu: ByteArray): T = try {
+        FORMAT.decodeFromString<T>(contenu.decodeToString())
+    } catch (_: SerializationException) {
+        throw ErreurPcloud("Un journal est illisible. Réessayez plus tard.", Raison.SERVICE)
+    }
+
+    private companion object {
+        const val JOURS_GARDES = 60
+    }
+}

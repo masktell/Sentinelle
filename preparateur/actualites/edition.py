@@ -11,7 +11,7 @@ from datetime import date, datetime, timezone
 from .articles import Presse
 from .ia import ErreurIA, Ia
 from .redaction import Evenement, doublons, ecrire, regrouper
-from .tendances import Sujet
+from .tendances import Sujet, a_classer
 
 VERSION = 1
 FICHES = 10  # par liste
@@ -32,8 +32,9 @@ class Edition:
         return sorted((e for e in self.evenements if e.france), key=lambda e: -e.france)[:FICHES]
 
     def monde(self) -> list[Evenement]:
+        """Volume multiplié par le nombre de pays : un sujet suivi partout passe devant un sujet énorme dans un seul."""
         retenus = (e for e in self.evenements if len(e.volumes) >= PAYS_MONDE)
-        return sorted(retenus, key=lambda e: (-e.total, -len(e.volumes)))[:FICHES]
+        return sorted(retenus, key=lambda e: -e.total * len(e.volumes))[:FICHES]
 
     def choisis(self) -> list[Evenement]:
         return list({id(e): e for e in self.france() + self.monde()}.values())
@@ -45,8 +46,10 @@ class Edition:
         self.ecartes.append({"nom": e.nom, "volume": e.total, "raison": raison})
 
 
-def preparer(ia: Ia, presse: Presse, sujets: list[Sujet], jour: date, maintenant: datetime) -> Edition:
-    evenements, ecartes = regrouper(ia, sujets, jour)
+def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: datetime) -> Edition:
+    sujets = a_classer(tous)
+    soumis = {id(s) for s in sujets}
+    evenements, ecartes = regrouper(ia, sujets, jour, [s for s in tous if id(s) not in soumis])
     edition = Edition(evenements, ecartes)
     journal.info("%d recherches réunies en %d événements ; %d pratiques écartées.", len(sujets), len(evenements), len(ecartes))
     for _ in range(TOURS):

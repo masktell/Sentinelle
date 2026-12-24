@@ -13,7 +13,7 @@ TARIFS = {  # dollars par million de tokens (entrée, sortie)
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-sonnet-5-6": (2.00, 10.00),
 }
-MODELE = "claude-sonnet-5-6"
+MODELE = "claude-haiku-5-5"
 PLAFOND = 5.00  # dollars par mois civil
 MAX_TOKENS = 20_000
 EFFORT = "low"

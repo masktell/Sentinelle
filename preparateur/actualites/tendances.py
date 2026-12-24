@@ -22,6 +22,7 @@ PAUSE = 4.0  # secondes entre deux pays : Google bloque les demandes trop rappro
 REPOS = 60.0  # secondes d'attente après un refus
 REFUS_MAX = 3  # refus de suite avant d'arrêter la collecte
 PAYS_MINIMUM = 25  # en dessous, le classement mondial n'aurait pas de sens
+PAYS_COMMUNS = 6  # une expression présente dans autant de pays mérite d'être classée
 REQUETES_GARDEES = 8  # autres recherches liées, par tendance
 
 _DONNEES = re.compile(r"AF_initDataCallback\(\{key: 'ds:0'.*?data:(.*?), sideChannel", re.DOTALL)
@@ -136,11 +137,16 @@ def reunir(tendances: dict[str, list[Tendance]]) -> list[Sujet]:
     return list(sujets.values())
 
 
-def a_classer(sujets: list[Sujet], nombre_france: int = 90, nombre_monde: int = 170) -> list[Sujet]:
+def _paires(nom: str) -> set[str]:
+    mots = cle(nom).split()
+    return {f"{a} {b}" for a, b in zip(mots, mots[1:]) if len(a) > 2 and len(b) > 2}
+
+
+def a_classer(sujets: list[Sujet], nombre_france: int = 90, nombre_monde: int = 150, nombre_communs: int = 40) -> list[Sujet]:
     """Sujets soumis au regroupement : les plus cherchés en France, puis dans le monde.
 
-    Pour le monde, la moitié des places va au volume, l'autre au nombre de pays : un événement suivi partout
-    mais écrit de dix façons aurait sinon chacun de ses noms trop bas.
+    Pour le monde, les places vont pour moitié au volume, pour moitié au nombre de pays. S'y ajoutent les expressions
+    communes à beaucoup de pays (« clint eastwood »), dont chaque formulation est trop rare pour être classée seule.
     """
     france = sorted((s for s in sujets if FRANCE in s.volumes), key=lambda s: -s.volumes[FRANCE])[:nombre_france]
     par_volume = sorted(sujets, key=lambda s: -s.total)
@@ -149,4 +155,14 @@ def a_classer(sujets: list[Sujet], nombre_france: int = 90, nombre_monde: int = 
     for liste in (par_volume, par_pays):
         for s in liste[: nombre_monde // 2]:
             choisis.setdefault(id(s), s)
+
+    pays: dict[str, set[str]] = {}
+    meilleur: dict[str, Sujet] = {}
+    for s in par_volume:
+        for paire in _paires(s.nom):
+            pays.setdefault(paire, set()).update(s.volumes)
+            meilleur.setdefault(paire, s)
+    communs = sorted((p for p in pays if len(pays[p]) >= PAYS_COMMUNS), key=lambda p: -len(pays[p]))
+    for paire in communs[:nombre_communs]:
+        choisis.setdefault(id(meilleur[paire]), meilleur[paire])
     return list(choisis.values())
