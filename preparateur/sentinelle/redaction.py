@@ -174,10 +174,11 @@ textes vides. Dans le doute, vrai.
 - article : 3 à 5 paragraphes de 40 à 80 mots : les faits, puis le contexte, puis la suite attendue si elle est connue. \
 Explique en passant qui sont les personnes et les sigles. Entoure de ** les 3 à 6 passages les plus importants de l'article.
 - sources_utilisees : les numéros des articles dont tu t'es servi.
-- video : presque toujours 0. La plupart des sujets se passent de vidéo. Donne le numéro d'une vidéo proposée seulement si voir \
-les images apporte ce que le texte ne peut pas rendre (un but, un geste, une scène, un extrait de film, un phénomène) ET si son \
-titre, sa chaîne et sa date montrent qu'il s'agit bien de ce sujet précis. Préfère le français, puis un média, une ligue ou un \
-studio connu. Jamais une annonce lue face caméra, une rumeur, un montage d'amateur ni un ancien match. Au moindre doute, 0."""
+- video : 0 dans la plupart des cas. Donne le numéro d'une vidéo proposée seulement si l'événement lui-même a été filmé et que \
+la vidéo montre ces images : but ou action du match, accident, catastrophe, scène publique, déclaration prononcée devant les \
+caméras. Son titre, sa chaîne et sa date doivent le confirmer. S'il y en a une, publiée par la compétition, un club, un diffuseur \
+ou un média connu, prends-la, dans n'importe quelle langue. Ne conviennent pas : commentaire, réaction, hommage, présentateur, \
+résumé en images fixes, statistiques, bande-annonce, extrait de film, prévision, ancien match, chaîne d'amateur. Au moindre doute, 0."""
 
 
 def ecrire(ia: Ia, evenement: Evenement, articles: list[Article], jour: date, videos: Sequence[Video] = ()) -> dict:
