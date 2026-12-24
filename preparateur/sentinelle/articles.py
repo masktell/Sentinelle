@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import html
 import http.client
+import json
 import logging
 import re
 import urllib.error
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
 from threading import Lock
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 AGENT = "Mozilla/5.0 (compatible; SentinellePreparateur/1.0)"
 ARTICLES_MAX = 5
@@ -27,6 +28,9 @@ LONGUEUR_MAX = 6000  # caractères gardés par article
 AGE_MAX = timedelta(days=3)
 DELAI = 12  # secondes
 TAILLE_MAX = 3_000_000  # octets
+IMAGE_MIN = 10_000  # octets ; en dessous, c'est une vignette ou un logo
+VIDEOS_PAR_ARTICLE = 4
+VIDEOS_MAX = 8  # vidéos proposées à l'IA pour un sujet
 
 journal = logging.getLogger(__name__)
 
@@ -44,6 +48,17 @@ class Article:
     titre: str
     site: str
     texte: str
+    image: str = ""  # la photo que le journal destine aux partages
+    videos: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Video:
+    url: str
+    titre: str
+    auteur: str
+    site: str
+    vignette: str
 
 
 def telecharger(url: str) -> str:
@@ -55,6 +70,14 @@ def telecharger(url: str) -> str:
         return contenu.decode(codage, "replace")
     except LookupError:
         return contenu.decode("utf-8", "replace")
+
+
+def est_une_photo(url: str) -> bool:
+    """Vrai si l'adresse donne bien une image, ni minuscule ni trop lourde pour un téléphone."""
+    requete = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "image/*"})
+    with urllib.request.urlopen(requete, timeout=DELAI) as reponse:
+        genre = reponse.headers.get_content_type()
+        return genre.startswith("image/") and "svg" not in genre and IMAGE_MIN <= len(reponse.read(TAILLE_MAX + 1)) <= TAILLE_MAX
 
 
 def _hote(url: str) -> str:
@@ -70,8 +93,9 @@ def _hote(url: str) -> str:
 class Presse:
     """Recherche et lecture. `lire` donne le contenu d'une adresse ; `OSError` en cas d'échec."""
 
-    def __init__(self, lire=telecharger) -> None:
+    def __init__(self, lire=telecharger, est_une_photo=est_une_photo) -> None:
         self._lire = lire
+        self._est_une_photo = est_une_photo
         self._regles: dict[str, urllib.robotparser.RobotFileParser] = {}
         self._verrou = Lock()
 
@@ -102,6 +126,32 @@ class Presse:
                     break
         return articles
 
+    def photo(self, articles: Iterable[Article]) -> dict | None:
+        """La première photo qui s'affiche vraiment, avec le journal d'où elle vient."""
+        for a in articles:
+            try:
+                if a.image and self._permis(a.image) and self._est_une_photo(a.image):
+                    return {"url": a.image, "site": a.site}
+            except (OSError, http.client.HTTPException, ValueError):
+                continue
+        return None
+
+    def videos(self, articles: Iterable[Article]) -> list[Video]:
+        """Les vidéos trouvées dans les articles et toujours en ligne, avec leur titre."""
+        adresses = list(dict.fromkeys(v for a in articles for v in a.videos))[:VIDEOS_MAX]
+        return [v for v in map(self._video, adresses) if v is not None]
+
+    def _video(self, url: str) -> Video | None:
+        site, service = _SERVICES[_hote(url)]
+        try:
+            infos = json.loads(self._lire(f"{service}?{urlencode({'format': 'json', 'url': url})}"))
+            titre, vignette = infos["title"].strip(), infos["thumbnail_url"]
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError):
+            return None
+        if not titre or not _hote(vignette):
+            return None
+        return Video(url, titre, str(infos.get("author_name") or ""), site, vignette.replace("http://", "https://", 1))
+
     def _liens(self, recherches, maintenant) -> Iterator[Lien]:
         vus: set[str] = set()
         for requete, langue in dict.fromkeys(recherches):
@@ -117,12 +167,13 @@ class Presse:
         try:
             if not self._permis(lien.url):
                 return None
-            texte = extraire_texte(self._lire(lien.url))
+            page = self._lire(lien.url)
+            texte = extraire_texte(page)
         except (OSError, http.client.HTTPException, ValueError):
             return None
         if len(texte) < LONGUEUR_MIN:
             return None
-        return Article(lien.url, lien.titre, lien.site, texte[:LONGUEUR_MAX])
+        return Article(lien.url, lien.titre, lien.site, texte[:LONGUEUR_MAX], extraire_image(page, lien.url), extraire_videos(page))
 
     def _permis(self, url: str) -> bool:
         hote = _hote(url)
@@ -178,6 +229,49 @@ def extraire_texte(page: str) -> str:
     corps = max(_CORPS.findall(propre), key=len, default="")
     texte = _paragraphes(corps)
     return texte if len(texte) >= LONGUEUR_MIN else _paragraphes(propre)
+
+
+_META = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
+_META_IMAGE = re.compile(r"""\b(?:property|name)\s*=\s*["']?(?:og:image(?::secure_url)?|twitter:image(?::src)?)(?=["'\s/>])""", re.IGNORECASE)
+_CONTENU = re.compile(r"""\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
+_SANS_PHOTO = re.compile(r"logo|placeholder|default|no-?image|\.svg$", re.IGNORECASE)
+
+
+def extraire_image(page: str, url: str) -> str:
+    """La photo de partage de l'article, en https ; vide si le journal n'en donne pas ou montre son logo."""
+    for balise in _META.findall(page):
+        contenu = _CONTENU.search(balise) if _META_IMAGE.search(balise) else None
+        if contenu is None:
+            continue
+        try:
+            adresse = urljoin(url, html.unescape(contenu[1] or contenu[2] or "").strip()).replace("http://", "https://", 1)
+            fichier = urlsplit(adresse).path.rsplit("/", 1)[-1]
+        except ValueError:
+            continue
+        if adresse != url and _hote(adresse) and not _SANS_PHOTO.search(fichier):
+            return adresse.replace(" ", "%20")
+    return ""
+
+
+_SERVICES = {
+    "www.youtube.com": ("YouTube", "https://www.youtube.com/oembed"),
+    "www.dailymotion.com": ("Dailymotion", "https://www.dailymotion.com/services/oembed"),
+}
+_VIDEO = re.compile(
+    r"(?:youtube(?:-nocookie)?\.com/(?:embed/|shorts/|watch\?v=)|youtu\.be/|i\.ytimg\.com/vi/)(?P<youtube>[\w-]{11})(?![\w-])"
+    r"|dailymotion\.com/(?:embed/)?video/(?P<dailymotion>x[a-z0-9]+)"
+)
+
+
+def extraire_videos(page: str) -> tuple[str, ...]:
+    """Adresses des vidéos YouTube et Dailymotion, d'abord celles placées dans l'article."""
+    page = page.replace("\\/", "/")
+    corps = max(_CORPS.findall(page), key=len, default="")
+    adresses = (
+        f"https://www.youtube.com/watch?v={m['youtube']}" if m["youtube"] else f"https://www.dailymotion.com/video/{m['dailymotion']}"
+        for m in _VIDEO.finditer(corps + "\n" + page)
+    )
+    return tuple(dict.fromkeys(adresses))[:VIDEOS_PAR_ARTICLE]
 
 
 def _paragraphes(source: str) -> str:

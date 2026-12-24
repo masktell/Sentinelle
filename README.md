@@ -8,10 +8,9 @@ Un robot relève les recherches Google les plus fréquentes de la veille, lit la
 
 - **France** : les 10 sujets les plus cherchés en France.
 - **Monde** : les 10 sujets les plus cherchés dans l'ensemble des pays couverts par Google Trends.
-- **Une fiche** : le fait en bref, pourquoi on en parle, un article de deux minutes, et les sources à ouvrir.
+- **Une fiche** : une photo, le fait en bref, pourquoi on en parle, un article de deux minutes, une vidéo quand il y en a une sur le sujet, et les sources à ouvrir.
 - **Un événement = une fiche** : un match cherché sous vingt noms et en dix langues n'apparaît qu'une fois.
-- **Sujets écartés** : la liste des recherches sans actualité (météo, loterie, programme télé…), avec la raison.
-- Les journaux déjà reçus se lisent sans réseau.
+- Les journaux déjà reçus se lisent sans réseau. Une photo demande Internet la première fois qu'elle s'affiche.
 
 Les fiches sont écrites par une intelligence artificielle à partir des articles cités. Une erreur reste possible.
 

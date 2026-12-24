@@ -74,19 +74,27 @@ def _fiche(ia: Ia, presse: Presse, e: Evenement, jour: date, maintenant: datetim
     articles = presse.lire(e.requetes, maintenant)
     if not articles:
         return "aucun article lisible"
+    videos = presse.videos(articles)
     try:
-        fiche = ecrire(ia, e, articles, jour)
+        fiche = ecrire(ia, e, articles, jour, videos)
     except ErreurIA as erreur:
         journal.warning("Fiche « %s » impossible : %s.", e.nom, erreur)
         return "fiche inutilisable"
     if not fiche["actualite"]:
         return fiche["raison"]
     utiles = [articles[n - 1] for n in dict.fromkeys(fiche["sources_utilisees"]) if 1 <= n <= len(articles)]
-    journal.info("Écrite : %s (%d article(s) lu(s), %d utile(s)).", fiche["titre"], len(articles), len(utiles))
+    video = videos[fiche["video"] - 1] if 1 <= fiche["video"] <= len(videos) else None
+    photo = presse.photo(utiles) or (video and {"url": video.vignette, "site": video.site})
+    journal.info(
+        "Écrite : %s (%d article(s) lu(s), %d utile(s), %s, %s).", fiche["titre"], len(articles), len(utiles),
+        "photo" if photo else "sans photo", f"vidéo « {video.titre} »" if video else f"aucune des {len(videos)} vidéo(s)",
+    )
     return {
         "categorie": fiche["categorie"], "titre": fiche["titre"].strip(), "en_bref": fiche["en_bref"].strip(),
         "pourquoi": fiche["pourquoi"].strip(), "article": [p.strip() for p in fiche["article"] if p.strip()],
         "sources": [{"site": a.site, "titre": a.titre, "url": a.url} for a in utiles],
+        "image": photo,
+        "video": video and {"url": video.url, "titre": video.titre, "site": video.site, "vignette": video.vignette},
     }
 
 

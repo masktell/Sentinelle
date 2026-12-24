@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
-from .articles import Article
+from .articles import Article, Video
 from .ia import ErreurIA, Ia
 from .tendances import FRANCE, Sujet, cle
 
@@ -33,7 +33,7 @@ SCHEMA_GROUPES = _objet(
 )
 SCHEMA_FICHE = _objet(
     actualite={"type": "boolean"}, raison=TEXTE, categorie={"type": "string", "enum": list(CATEGORIES)}, titre=TEXTE,
-    en_bref=TEXTE, pourquoi=TEXTE, article={"type": "array", "items": TEXTE}, sources_utilisees=ENTIERS,
+    en_bref=TEXTE, pourquoi=TEXTE, article={"type": "array", "items": TEXTE}, sources_utilisees=ENTIERS, video={"type": "integer"},
 )
 SCHEMA_DOUBLONS = _objet(groupes={"type": "array", "items": ENTIERS})
 
@@ -172,10 +172,12 @@ textes vides. Dans le doute, vrai.
 - pourquoi : une ou deux phrases sur ce qui a déclenché l'intérêt. Ne répète pas en_bref.
 - article : 3 à 5 paragraphes de 40 à 80 mots : les faits, puis le contexte, puis la suite attendue si elle est connue. \
 Explique en passant qui sont les personnes et les sigles. Entoure de ** les 3 à 6 passages les plus importants de l'article.
-- sources_utilisees : les numéros des articles dont tu t'es servi."""
+- sources_utilisees : les numéros des articles dont tu t'es servi.
+- video : le numéro de la vidéo proposée qui montre ce sujet précis (résumé du match, bande-annonce, déclaration, images du \
+fait). Juge sur son titre. 0 si aucune ne convient, si aucune n'est proposée ou au moindre doute."""
 
 
-def ecrire(ia: Ia, evenement: Evenement, articles: list[Article], jour: date) -> dict:
+def ecrire(ia: Ia, evenement: Evenement, articles: list[Article], jour: date, videos: Sequence[Video] = ()) -> dict:
     """Fiche contrôlée, ou `actualite` à faux. `ErreurIA` si deux essais donnent une fiche incomplète."""
     pays = " ".join(sorted(evenement.volumes, key=lambda p: -evenement.volumes[p])[:12])
     message = [
@@ -183,6 +185,8 @@ def ecrire(ia: Ia, evenement: Evenement, articles: list[Article], jour: date) ->
     ]
     for i, a in enumerate(articles, 1):
         message += [f"=== ARTICLE {i} | {a.site} | {a.titre} ===", a.texte, ""]
+    if videos:
+        message += ["=== VIDÉOS PROPOSÉES ==="] + [f"{i} | {v.site} | {v.auteur} | {v.titre}" for i, v in enumerate(videos, 1)]
     systeme, texte = _ECRIRE.format(jour=en_toutes_lettres(jour)), "\n".join(message)
     fiche = ia.demander(systeme, texte, SCHEMA_FICHE)
     if defauts := controler(fiche, len(articles)):

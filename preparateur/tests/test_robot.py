@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 import pytest
 
 from sentinelle import articles, cli, edition, ia, redaction, tendances
-from sentinelle.articles import Article, Presse
+from sentinelle.articles import Article, Presse, Video
 from sentinelle.etat import Etat, charger, enregistrer
 from sentinelle.tendances import Refus, Sujet, Tendance
 
@@ -151,6 +151,43 @@ def test_extraire_texte_laisse_menus_et_scripts():
     assert texte.startswith("Le fait établi.") and "menu" not in texte and "x x" not in texte
 
 
+def test_photo_de_partage_en_https_sans_logo():
+    def image(*balises):
+        return articles.extraire_image("".join(balises), "https://j.fr/une/a")
+
+    assert image('<meta property="og:image" content="http://j.fr/p.jpg?a=1&amp;b=2">') == "https://j.fr/p.jpg?a=1&b=2"
+    assert image("<meta content='/p.jpg' name=twitter:image>") == "https://j.fr/p.jpg"
+    assert image('<meta property="og:image:width" content="1200">', '<meta property="og:image" content="https://j.fr/logo-j.png">') == ""
+    assert image('<meta property="og:image" content="">', '<meta property="og:image" content="http://127.0.0.1/p.jpg">') == ""
+
+
+def test_photo_qui_ne_s_affiche_pas_remplacee_par_la_suivante():
+    def est_une_photo(url):
+        if "panne" in url:
+            raise OSError("403")
+        return "petite" not in url
+
+    lus = [Article("u", "t", s, "x", i) for s, i in (("a", ""), ("b", "https://b.fr/panne"), ("c", "https://c.fr/petite"), ("d", "https://d.fr/p"))]
+    presse = Presse(FauxWeb({}, {}), est_une_photo)
+    assert presse.photo(lus) == {"url": "https://d.fr/p", "site": "d"}
+    assert presse.photo(lus[:3]) is None
+
+
+def test_videos_de_l_article_d_abord_et_sans_repetition():
+    page = r'''<script>"https:\/\/www.youtube.com\/embed\/menu_menu_1"</script><article><iframe src="https://www.youtube-nocookie.com/embed/abcdefghijk?rel=0">
+    </iframe><a href="https://youtu.be/abcdefghijk">v</a><iframe src="https://www.dailymotion.com/embed/video/x8jq2bd"></iframe></article>'''
+    assert articles.extraire_videos(page) == tuple(
+        f"https://www.{v}" for v in ("youtube.com/watch?v=abcdefghijk", "dailymotion.com/video/x8jq2bd", "youtube.com/watch?v=menu_menu_1")
+    )
+
+
+def test_une_video_retiree_est_ignoree():
+    bonne, retiree = "https://www.youtube.com/watch?v=abcdefghijk", "https://www.youtube.com/watch?v=retiree____"
+    infos = json.dumps({"title": "Le résumé", "author_name": "Chaîne", "thumbnail_url": "https://i.ytimg.com/v.jpg"})
+    web = FauxWeb({}, {f"https://www.youtube.com/oembed?format=json&url={quote(bonne, safe='')}": infos})
+    assert Presse(web).videos([Article("u", "t", "s", "x", "", (retiree, bonne))]) == [VIDEO]
+
+
 # --- Regroupement, fiches, édition ---
 
 
@@ -173,13 +210,22 @@ class FausseIa:
 def fiche(titre, **autres):
     return {
         "actualite": True, "raison": "", "categorie": "sport", "titre": titre, "en_bref": "b", "pourquoi": "p",
-        "article": ["a", "b", "c"], "sources_utilisees": [1],
+        "article": ["a", "b", "c"], "sources_utilisees": [1], "video": 0,
     } | autres
 
 
+VIDEO = Video("https://www.youtube.com/watch?v=abcdefghijk", "Le résumé", "Chaîne", "YouTube", "https://i.ytimg.com/v.jpg")
+
+
 class FaussePresse:
-    def __init__(self, sans=()):
-        self.sans = sans
+    def __init__(self, sans=(), photo=None):
+        self.sans, self._photo = sans, photo
+
+    def photo(self, articles):
+        return self._photo
+
+    def videos(self, articles):
+        return [VIDEO]
 
     def lire(self, recherches, maintenant):
         return [] if recherches[0][0] in self.sans else [Article("https://a.fr", "T", "a.fr", "texte")]
@@ -249,6 +295,18 @@ def test_fiche_incomplete_refaite_une_fois_puis_abandonnee():
     with pytest.raises(ia.ErreurIA):
         redaction.ecrire(client, e, FaussePresse().lire([("x", "fr")], MAINTENANT), JOUR)
     assert client.ecrites == ["X", "X"]
+
+
+def test_photo_et_video_accompagnent_la_fiche():
+    def seule(numero, photo):
+        e = edition.preparer(FausseIa(fiches={"s0": fiche("s0", video=numero)}), FaussePresse(photo=photo), sujets_france(1), JOUR, MAINTENANT)
+        return next(iter(e.fiches.values()))
+
+    photo = {"url": "https://a.fr/p.jpg", "site": "a.fr"}
+    avec = seule(1, photo)
+    assert avec["image"] == photo and avec["video"]["url"] == VIDEO.url
+    assert seule(1, None)["image"] == {"url": VIDEO.vignette, "site": "YouTube"}
+    assert seule(9, None)["video"] is None and seule(0, None)["image"] is None
 
 
 def test_fichiers_pour_l_application():
