@@ -1,0 +1,128 @@
+"""Demandes à Claude : réponse JSON conforme à un schéma, coût suivi et plafonné. Aucun outil, aucune recherche web."""
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable
+from threading import Lock
+from typing import Protocol
+
+import anthropic
+
+TARIFS = {  # dollars par million de tokens (entrée, sortie)
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-sonnet-5-6": (2.00, 10.00),
+}
+MODELE = "claude-sonnet-5-6"
+PLAFOND = 5.00  # dollars par mois civil
+MAX_TOKENS = 20_000
+EFFORT = "low"
+ESSAIS = 2
+
+journal = logging.getLogger(__name__)
+
+
+class ErreurIA(Exception):
+    """Réponse absente ou inutilisable."""
+
+
+class PlafondAtteint(Exception):
+    """Le budget du mois ne permet plus de demande."""
+
+
+class Ia(Protocol):
+    def demander(self, systeme: str, message: str, schema: dict) -> dict: ...
+
+
+class Compteur:
+    """Dépenses du mois. `noter` est appelé avec le nouveau total après chaque réponse."""
+
+    def __init__(self, depense: float, noter: Callable[[float], None], plafond: float = PLAFOND) -> None:
+        self.depense = depense
+        self._reserve = 0.0
+        self._noter = noter
+        self._plafond = plafond
+        self._verrou = Lock()
+
+    def reserver(self, maximum: float) -> None:
+        with self._verrou:
+            if self.depense + self._reserve + maximum > self._plafond:
+                raise PlafondAtteint(f"Plafond de {self._plafond:.2f} $ par mois atteint ({self.depense:.2f} $ dépensés).")
+            self._reserve += maximum
+
+    def regler(self, maximum: float, reel: float) -> None:
+        with self._verrou:
+            self._reserve -= maximum
+            self.depense += reel
+            self._noter(self.depense)
+
+
+class IaClaude:
+    def __init__(self, client: anthropic.Anthropic, compteur: Compteur, modele: str = MODELE) -> None:
+        if modele not in TARIFS:
+            raise ValueError(f"Modèle sans tarif connu : {modele}")
+        self._client, self._compteur, self._modele = client, compteur, modele
+
+    def demander(self, systeme: str, message: str, schema: dict) -> dict:
+        for essai in range(1, ESSAIS + 1):
+            try:
+                return self._demander(systeme, message, schema)
+            except ErreurIA as e:
+                journal.warning("Réponse de Claude inutilisable (%s), essai %d sur %d.", e, essai, ESSAIS)
+                derniere = e
+        raise derniere
+
+    def _demander(self, systeme: str, message: str, schema: dict) -> dict:
+        tarif_entree, tarif_sortie = TARIFS[self._modele]
+        # Un token fait au moins un caractère et demi dans les langues rencontrées : c'est une borne haute.
+        maximum = ((len(systeme) + len(message)) / 1.5 * tarif_entree + MAX_TOKENS * tarif_sortie) / 1e6
+        self._compteur.reserver(maximum)
+        reel = maximum  # une réponse perdue en route a pu être facturée
+        try:
+            with self._client.messages.stream(
+                model=self._modele,
+                max_tokens=MAX_TOKENS,
+                system=systeme,
+                messages=[{"role": "user", "content": message}],
+                output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": schema}},
+            ) as flux:
+                reponse = flux.get_final_message()
+            usage = reponse.usage
+            entree = usage.input_tokens + (usage.cache_creation_input_tokens or 0) + (usage.cache_read_input_tokens or 0)
+            reel = (entree * tarif_entree + usage.output_tokens * tarif_sortie) / 1e6
+        except anthropic.APIStatusError:
+            reel = 0.0  # demande refusée : rien n'est facturé
+            raise
+        except json.JSONDecodeError as e:
+            raise ErreurIA("JSON illisible") from e
+        finally:
+            self._compteur.regler(maximum, reel)
+        if reponse.stop_reason != "end_turn":
+            raise ErreurIA(f"réponse interrompue : {reponse.stop_reason}")
+        texte = next((b.text for b in reponse.content if b.type == "text"), "")
+        return lire_json(texte, schema)
+
+
+def lire_json(texte: str, schema: dict) -> dict:
+    try:
+        valeur = json.loads(texte)
+    except ValueError as e:
+        raise ErreurIA("JSON illisible") from e
+    if not respecte(valeur, schema):
+        raise ErreurIA("JSON différent du schéma")
+    return valeur
+
+
+_TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int}
+
+
+def respecte(valeur, schema: dict) -> bool:
+    """Types, clés et valeurs permises, pour les seules formes de schéma employées ici."""
+    if type(valeur) is not _TYPES[schema["type"]]:
+        return False
+    if schema["type"] == "object":
+        proprietes = schema["properties"]
+        return valeur.keys() == proprietes.keys() and all(respecte(valeur[c], s) for c, s in proprietes.items())
+    if schema["type"] == "array":
+        return all(respecte(v, schema["items"]) for v in valeur)
+    return "enum" not in schema or valeur in schema["enum"]

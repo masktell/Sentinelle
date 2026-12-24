@@ -1,0 +1,90 @@
+name: Préparateur
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "essai-tendances et essai-pcloud : vérifications sans dépense. normal : prépare et dépose le journal."
+        type: choice
+        options:
+          - essai-tendances
+          - essai-pcloud
+          - normal
+        default: essai-tendances
+      refaire:
+        description: "Mode normal : refaire le journal même s'il est déjà déposé."
+        type: boolean
+        default: false
+
+# Une seule exécution à la fois, sans jamais en annuler une en cours.
+concurrency:
+  group: preparateur
+  cancel-in-progress: false
+
+jobs:
+  preparer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Vérifier la branche
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Le préparateur se lance seulement depuis la branche main."
+          exit 1
+
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Installer Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: preparateur/pyproject.toml
+
+      # Étape sans aucun secret.
+      - name: Installer et lancer les tests
+        working-directory: preparateur
+        run: |
+          python -m pip install -q -e ".[dev]"
+          python -m pytest -q -W error
+
+      - name: Lancer le préparateur
+        timeout-minutes: 38
+        working-directory: preparateur
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          PCLOUD_LIEN_DEPOT: ${{ secrets.PCLOUD_LIEN_DEPOT }}
+          MODE: ${{ inputs.mode || 'normal' }}
+          REFAIRE: ${{ inputs.refaire }}
+        run: |
+          arguments=(--mode "$MODE")
+          if [ "$REFAIRE" = "true" ]; then arguments+=(--refaire); fi
+          python -m actualites.cli "${arguments[@]}"
+
+      - name: Enregistrer l'état
+        if: always()
+        env:
+          BRANCHE: ${{ github.ref_name }}
+        run: |
+          [ -f donnees/etat.json ] || { echo "Aucun état à enregistrer."; exit 0; }
+          git add -- donnees/etat.json
+          if git diff --cached --quiet; then echo "L'état n'a pas changé."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "chore: état du préparateur [skip ci]"
+          for essai in 1 2 3; do
+            if git pull -q --rebase origin "$BRANCHE" && git push -q origin "HEAD:$BRANCHE"; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((essai * 5))
+          done
+          echo "::error::L'état n'a pas pu être enregistré."
+          cat donnees/etat.json
+          exit 1

@@ -1,0 +1,152 @@
+"""Tendances de recherche des dernières 24 heures, pays par pays, lues sur la page publique de Google Trends."""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import unicodedata
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+# Les pays les plus peuplés d'abord : si Google finit par refuser de répondre, ce sont les petits qui manquent.
+PAYS = (
+    "FR US IN GB BR ID JP DE MX RU NG PK BD PH VN TR EG IT ZA KR ES CO AR UA PL CA DZ MA SA IQ PE MY AU TH TW NL CL RO KE "
+    "GH BE SE PT CZ GR HU IL CH AT AE HK SG DK FI NO IE NZ VE EC GT CI CM SN TN IR LK MM ET TZ UG KZ UZ AO MZ BO DO HN "
+    "CU NP KH ZM ZW PY SV NI CR PA UY PR JM HT BY AZ RS BG SK HR LT SI LV EE BA AL MK GE AM MD KG LB JO KW QA OM BH YE LY "
+    "ML BF BJ TG GN CD CG GA MG RW LU CY MT IS"
+).split()
+FRANCE = "FR"
+PAUSE = 4.0  # secondes entre deux pays : Google bloque les demandes trop rapprochées
+REPOS = 60.0  # secondes d'attente après un refus
+REFUS_MAX = 3  # refus de suite avant d'arrêter la collecte
+PAYS_MINIMUM = 25  # en dessous, le classement mondial n'aurait pas de sens
+REQUETES_GARDEES = 8  # autres recherches liées, par tendance
+
+_DONNEES = re.compile(r"AF_initDataCallback\(\{key: 'ds:0'.*?data:(.*?), sideChannel", re.DOTALL)
+
+journal = logging.getLogger(__name__)
+
+
+class ErreurTendances(Exception):
+    """Google Trends n'a pas donné de quoi faire un classement."""
+
+
+class Refus(Exception):
+    """Google demande de ralentir."""
+
+
+@dataclass(frozen=True)
+class Tendance:
+    pays: str
+    nom: str
+    volume: int  # nombre de recherches, arrondi par Google
+    requetes: tuple[str, ...] = ()
+
+
+@dataclass
+class Sujet:
+    """Une même recherche, réunie pour tous les pays où elle ressort."""
+
+    nom: str
+    volumes: dict[str, int] = field(default_factory=dict)  # pays -> volume
+    requetes: list[str] = field(default_factory=list)
+
+    @property
+    def total(self) -> int:
+        return sum(self.volumes.values())
+
+
+class _SansRedirection(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+def lire_page(pays: str) -> str:
+    """Page des tendances d'un pays. `Refus` si Google renvoie vers sa page de blocage."""
+    requete = urllib.request.Request(
+        f"https://trends.google.com/trending?geo={pays}&hours=24&hl=fr", headers={"User-Agent": "Mozilla/5.0"}
+    )
+    try:
+        with urllib.request.build_opener(_SansRedirection).open(requete, timeout=40) as reponse:
+            return reponse.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        e.close()
+        if e.code in (302, 429, 503):
+            raise Refus(f"HTTP {e.code}") from None
+        raise
+
+
+def extraire(page: str, pays: str) -> list[Tendance]:
+    """Tendances contenues dans la page ; liste vide si Google n'en a pas pour ce pays."""
+    trouve = _DONNEES.search(page)
+    if trouve is None:
+        raise ErreurTendances("La page de Google Trends a changé de forme.")
+    lignes = (json.loads(trouve[1]) or [None, None])[1] or []
+    return [
+        Tendance(pays, str(ligne[0]), int(ligne[6] or 0), tuple(str(r) for r in (ligne[9] or [])[:REQUETES_GARDEES]))
+        for ligne in lignes if ligne and ligne[0]
+    ]
+
+
+def collecter(attendre: Callable[[float], None], lire: Callable[[str], str] = lire_page) -> dict[str, list[Tendance]]:
+    """Tendances de tous les pays. Un pays en panne est laissé de côté ; la France est indispensable."""
+    resultat: dict[str, list[Tendance]] = {}
+    refus = 0
+    for pays in PAYS:
+        while True:
+            try:
+                resultat[pays] = extraire(lire(pays), pays)
+                refus = 0
+            except Refus as e:
+                refus += 1
+                if refus < REFUS_MAX:
+                    journal.warning("Google demande de ralentir (%s), pays %s : nouvel essai.", e, pays)
+                    attendre(REPOS * refus)
+                    continue
+            except (OSError, ValueError, LookupError, TypeError, ErreurTendances) as e:
+                journal.warning("Pays %s laissé de côté (%s : %s).", pays, type(e).__name__, e)
+            break
+        if refus >= REFUS_MAX:
+            journal.warning("Google ne répond plus : collecte arrêtée à %s.", pays)
+            break
+        attendre(PAUSE)
+    resultat = {p: t for p, t in resultat.items() if t}
+    if FRANCE not in resultat or len(resultat) < PAYS_MINIMUM:
+        raise ErreurTendances(f"Collecte insuffisante : {len(resultat)} pays, France {'lue' if FRANCE in resultat else 'absente'}.")
+    journal.info("Tendances lues dans %d pays.", len(resultat))
+    return resultat
+
+
+def cle(nom: str) -> str:
+    """Forme commune d'une recherche : sans accent, majuscule ni ponctuation."""
+    sans_accent = "".join(c for c in unicodedata.normalize("NFKD", nom.casefold()) if not unicodedata.combining(c))
+    return " ".join(re.findall(r"\w+", sans_accent)) or nom
+
+
+def reunir(tendances: dict[str, list[Tendance]]) -> list[Sujet]:
+    """Rassemble les recherches écrites pareil dans plusieurs pays."""
+    sujets: dict[str, Sujet] = {}
+    for pays, liste in tendances.items():
+        for t in liste:
+            s = sujets.setdefault(cle(t.nom), Sujet(t.nom))
+            s.volumes[pays] = max(s.volumes.get(pays, 0), t.volume)
+            s.requetes += [r for r in t.requetes if r not in s.requetes and r != s.nom]
+    return list(sujets.values())
+
+
+def a_classer(sujets: list[Sujet], nombre_france: int = 90, nombre_monde: int = 170) -> list[Sujet]:
+    """Sujets soumis au regroupement : les plus cherchés en France, puis dans le monde.
+
+    Pour le monde, la moitié des places va au volume, l'autre au nombre de pays : un événement suivi partout
+    mais écrit de dix façons aurait sinon chacun de ses noms trop bas.
+    """
+    france = sorted((s for s in sujets if FRANCE in s.volumes), key=lambda s: -s.volumes[FRANCE])[:nombre_france]
+    par_volume = sorted(sujets, key=lambda s: -s.total)
+    par_pays = sorted(sujets, key=lambda s: (-len(s.volumes), -s.total))
+    choisis = {id(s): s for s in france}
+    for liste in (par_volume, par_pays):
+        for s in liste[: nombre_monde // 2]:
+            choisis.setdefault(id(s), s)
+    return list(choisis.values())

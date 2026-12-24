@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+archives/
+.env
+.pytest_cache/
+*.egg-info/
+.vscode/
+*.apk
+mes-votes-*.json

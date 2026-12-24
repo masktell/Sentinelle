@@ -1,0 +1,139 @@
+"""Fabrique le journal d'une journée : dix fiches pour la France, dix pour le monde, une seule par événement."""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+
+from .articles import Presse
+from .ia import ErreurIA, Ia
+from .redaction import Evenement, doublons, ecrire, regrouper
+from .tendances import Sujet
+
+VERSION = 1
+FICHES = 10  # par liste
+PAYS_MONDE = 3  # un sujet « monde » ressort dans au moins trois pays
+TOURS = 6  # une fiche écartée est remplacée au tour suivant
+PARALLELE = 4
+
+journal = logging.getLogger(__name__)
+
+
+@dataclass
+class Edition:
+    evenements: list[Evenement]
+    ecartes: list[dict]
+    fiches: dict[int, dict] = field(default_factory=dict)  # id(événement) -> fiche
+
+    def france(self) -> list[Evenement]:
+        return sorted((e for e in self.evenements if e.france), key=lambda e: -e.france)[:FICHES]
+
+    def monde(self) -> list[Evenement]:
+        retenus = (e for e in self.evenements if len(e.volumes) >= PAYS_MONDE)
+        return sorted(retenus, key=lambda e: (-e.total, -len(e.volumes)))[:FICHES]
+
+    def choisis(self) -> list[Evenement]:
+        return list({id(e): e for e in self.france() + self.monde()}.values())
+
+    def ecarter(self, e: Evenement, raison: str) -> None:
+        journal.info("Écarté : %s (%s).", e.nom, raison)
+        self.evenements = [autre for autre in self.evenements if autre is not e]
+        self.fiches.pop(id(e), None)
+        self.ecartes.append({"nom": e.nom, "volume": e.total, "raison": raison})
+
+
+def preparer(ia: Ia, presse: Presse, sujets: list[Sujet], jour: date, maintenant: datetime) -> Edition:
+    evenements, ecartes = regrouper(ia, sujets, jour)
+    edition = Edition(evenements, ecartes)
+    journal.info("%d recherches réunies en %d événements ; %d pratiques écartées.", len(sujets), len(evenements), len(ecartes))
+    for _ in range(TOURS):
+        a_ecrire = [e for e in edition.choisis() if id(e) not in edition.fiches]
+        if not a_ecrire:
+            break
+        with ThreadPoolExecutor(PARALLELE) as equipe:
+            resultats = list(equipe.map(lambda e: _fiche(ia, presse, e, jour, maintenant), a_ecrire))
+        for e, resultat in zip(a_ecrire, resultats):
+            if isinstance(resultat, str):
+                edition.ecarter(e, resultat)
+            else:
+                edition.fiches[id(e)] = resultat
+        _fusionner(ia, edition)
+    for e in [e for e in edition.choisis() if id(e) not in edition.fiches]:
+        edition.ecarter(e, "pas eu le temps d'écrire la fiche")
+    return edition
+
+
+def _fiche(ia: Ia, presse: Presse, e: Evenement, jour: date, maintenant: datetime) -> dict | str:
+    """La fiche, ou la raison pour laquelle il n'y en a pas."""
+    articles = presse.lire(e.requetes, maintenant)
+    if not articles:
+        return "aucun article lisible"
+    try:
+        fiche = ecrire(ia, e, articles, jour)
+    except ErreurIA as erreur:
+        journal.warning("Fiche « %s » impossible : %s.", e.nom, erreur)
+        return "fiche inutilisable"
+    if not fiche["actualite"]:
+        return fiche["raison"]
+    utiles = [articles[n - 1] for n in dict.fromkeys(fiche["sources_utilisees"]) if 1 <= n <= len(articles)]
+    journal.info("Écrite : %s (%d article(s) lu(s), %d utile(s)).", fiche["titre"], len(articles), len(utiles))
+    return {
+        "categorie": fiche["categorie"], "titre": fiche["titre"].strip(), "en_bref": fiche["en_bref"].strip(),
+        "pourquoi": fiche["pourquoi"].strip(), "article": [p.strip() for p in fiche["article"] if p.strip()],
+        "sources": [{"site": a.site, "titre": a.titre, "url": a.url} for a in utiles],
+    }
+
+
+def _fusionner(ia: Ia, edition: Edition) -> None:
+    """Réunit les fiches qui racontent la même histoire ; la plus cherchée est gardée."""
+    ecrits = [e for e in edition.choisis() if id(e) in edition.fiches]
+    resumes = [f"{edition.fiches[id(e)]['titre']} — {edition.fiches[id(e)]['en_bref']}" for e in ecrits]
+    try:
+        groupes = doublons(ia, resumes)
+    except ErreurIA as erreur:
+        journal.warning("Recherche des doublons impossible : %s.", erreur)
+        return
+    for groupe in groupes:
+        garde, *autres = sorted((ecrits[i] for i in groupe), key=lambda e: -e.total)
+        for autre in autres:
+            garde.absorber(autre)
+            edition.evenements = [e for e in edition.evenements if e is not autre]
+            del edition.fiches[id(autre)]
+            journal.info("Réunis : « %s » et « %s ».", garde.nom, autre.nom)
+
+
+# --- Fichiers pour l'application --------------------------------------------
+
+
+def en_json(donnees: dict) -> bytes:
+    return json.dumps(donnees, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def fichier_jour(edition: Edition, jour: date, pays_lus: int, maintenant: datetime) -> tuple[str, bytes]:
+    """(nom, contenu) du journal. Le nom contient une empreinte : un fichier n'est jamais modifié."""
+    numeros, fiches = {}, []
+    for i, e in enumerate(edition.choisis()):
+        numeros[id(e)] = i
+        fiches.append(edition.fiches[id(e)] | {
+            "recherches": e.recherches[:8],
+            "volume_france": e.france,
+            "volume_monde": e.total,
+            "pays": sorted(e.volumes, key=lambda p: (-e.volumes[p], p)),
+        })
+    contenu = en_json({
+        "version": VERSION, "jour": jour.isoformat(), "genere_le": f"{maintenant.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
+        "pays_lus": pays_lus, "fiches": fiches,
+        "france": [numeros[id(e)] for e in edition.france()], "monde": [numeros[id(e)] for e in edition.monde()],
+        "ecartes": sorted(edition.ecartes, key=lambda x: -x["volume"]),
+    })
+    return f"{jour.isoformat()}_journal-{hashlib.sha256(contenu).hexdigest()[:12]}.json", contenu
+
+
+def fichier_index(jours: dict[str, str], maintenant: datetime) -> tuple[str, bytes]:
+    """Liste de tous les journaux ; l'application lit l'index le plus récent."""
+    instant = maintenant.astimezone(timezone.utc)
+    liste = [{"jour": j, "fichier": f} for j, f in sorted(jours.items(), reverse=True)]
+    return f"index-{instant:%Y%m%dT%H%M%SZ}.json", en_json({"version": VERSION, "jours": liste})
