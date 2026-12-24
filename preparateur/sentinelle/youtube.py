@@ -1,0 +1,95 @@
+"""Vidéos très courtes, par le service officiel de YouTube : gratuit, limité à 100 recherches par jour."""
+from __future__ import annotations
+
+import http.client
+import json
+import logging
+import re
+import urllib.error
+import urllib.request
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
+
+from .articles import DELAI
+
+ADRESSE = "https://www.googleapis.com/youtube/v3/"
+DUREE_MAX = 60  # secondes
+RESULTATS = 40  # par recherche ; la plupart sont trop longs
+PROPOSEES = 8  # vidéos soumises à l'IA pour un sujet
+AGE_MAX = timedelta(days=30)  # une bande-annonce précède souvent la sortie du film
+
+journal = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Video:
+    url: str
+    titre: str
+    auteur: str
+    vignette: str
+    date: str  # AAAA-MM-JJ
+    duree: int  # secondes
+    verticale: bool
+
+
+def interroger(url: str, cle: str) -> str:
+    # La clé voyage dans un en-tête : elle n'apparaît ainsi dans aucune adresse ni aucun message d'erreur.
+    requete = urllib.request.Request(url, headers={"X-Goog-Api-Key": cle, "Accept": "application/json"})
+    with urllib.request.urlopen(requete, timeout=DELAI) as reponse:
+        return reponse.read().decode("utf-8")
+
+
+class YouTube:
+    def __init__(self, cle: str, interroger=interroger) -> None:
+        self._cle, self._interroger = cle, interroger
+        self._ferme = not cle
+
+    def proposer(self, requete: str, numeros: Iterable[str], maintenant: datetime) -> list[Video]:
+        """Vidéos d'une minute au plus : celles des articles (`numeros`), puis celles d'une recherche. Vide en cas de panne."""
+        trouves = self._demander("search", {
+            "part": "id", "type": "video", "q": requete, "maxResults": RESULTATS, "relevanceLanguage": "fr", "safeSearch": "strict",
+            "videoDuration": "short", "videoEmbeddable": "true", "videoSyndicated": "true",
+            "publishedAfter": f"{(maintenant - AGE_MAX).astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
+        }) if requete.strip() else []
+        tous = list(dict.fromkeys([*numeros, *(r["id"]["videoId"] for r in trouves if "videoId" in r.get("id", {}))]))[:50]
+        if not tous:
+            return []
+        # `maxHeight` fait donner les dimensions du lecteur, donc le format de la vidéo.
+        details = self._demander("videos", {"part": "snippet,contentDetails,status,player", "id": ",".join(tous), "maxHeight": 720})
+        videos = {r.get("id"): v for r in details if (v := _video(r)) is not None}
+        return [videos[n] for n in tous if n in videos][:PROPOSEES]
+
+    def _demander(self, methode: str, parametres: dict) -> list[dict]:
+        if self._ferme:
+            return []
+        try:
+            return json.loads(self._interroger(f"{ADRESSE}{methode}?{urlencode(parametres)}", self._cle))["items"]
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 401, 403, 429):
+                self._ferme = True  # clé refusée ou limite du jour atteinte : les demandes suivantes échoueraient aussi
+            journal.warning("YouTube refuse la demande « %s » (HTTP %d).", methode, e.code)
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as e:
+            journal.warning("Demande « %s » à YouTube impossible (%s).", methode, type(e).__name__)
+        return []
+
+
+_DUREE = re.compile(r"PT(?:(\d+)M)?(?:(\d+)S)?")
+
+
+def _video(detail: dict) -> Video | None:
+    """La vidéo, ou rien si elle est trop longue, en direct, ou réservée au site de YouTube."""
+    try:
+        infos, lecteur = detail["snippet"], detail["player"]
+        duree = _DUREE.fullmatch(detail["contentDetails"]["duration"])
+        secondes = int(duree[1] or 0) * 60 + int(duree[2] or 0) if duree else 0
+        if not 0 < secondes <= DUREE_MAX or not detail["status"]["embeddable"] or infos.get("liveBroadcastContent", "none") != "none":
+            return None
+        return Video(
+            f"https://www.youtube.com/watch?v={detail['id']}", infos["title"].strip(), infos["channelTitle"],
+            infos["thumbnails"]["high"]["url"], infos["publishedAt"][:10], secondes,
+            int(lecteur.get("embedHeight", 0)) > int(lecteur.get("embedWidth", 0)),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None

@@ -28,10 +28,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -121,7 +121,7 @@ fun EcranListe(
     Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             journal?.let { dateLongue(it.jour) } ?: "Sentinelle", Modifier.weight(1f).semantics { heading() },
-            fontSize = 25.sp, lineHeight = 30.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+            fontSize = 23.sp, lineHeight = 28.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
         )
         if (etat.chargement) CircularProgressIndicator(Modifier.padding(12.dp).size(22.dp), strokeWidth = 2.dp)
         else if (!etat.exemple) BoutonSigne("↻", "Actualiser", onActualiser)
@@ -259,18 +259,30 @@ fun EcranFiche(fiche: Fiche, rubrique: Rubrique, onRetour: () -> Unit) =
         }
     }
 
-/** La vignette et le titre de la vidéo ; un appui l'ouvre dans YouTube ou Dailymotion. */
+/** La vignette de la vidéo ; un appui la remplace par le lecteur. Le titre ouvre YouTube. */
 @Composable
 private fun CarteVideo(video: Video) {
     val ouvrir = ouvrirLien(video.url)
-    Column(Modifier.fillMaxWidth().panneau().clickable(role = Role.Button, onClickLabel = "Ouvrir la vidéo", onClick = ouvrir)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black), contentAlignment = Alignment.Center) {
+    val lecteur = remember(video.url) { lecteurIntegre(video.url) }
+    var lecture by rememberSaveable(video.url) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().panneau()) {
+        // Une vidéo verticale reste centrée, assez étroite pour tenir en entier à l'écran.
+        val cadre = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(if (video.verticale) 0.72f else 1f)
+            .aspectRatio(if (video.verticale) 9f / 16f else 16f / 9f).background(Color.Black)
+        if (lecture && lecteur != null) LecteurVideo(lecteur, video.verticale, cadre)
+        else Box(
+            cadre.clickable(role = Role.Button) { if (lecteur == null) ouvrir() else lecture = true }.semantics { contentDescription = "Lire la vidéo" },
+            contentAlignment = Alignment.Center,
+        ) {
             AsyncImage(video.vignette, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Lecture(60.dp)
         }
-        Column(Modifier.padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Ouvrir dans ${video.site}", onClick = ouvrir).padding(16.dp, 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(video.titre, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("Vidéo sur ${video.site}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text((if (video.duree > 0) "${video.duree} s · " else "") + "Ouvrir dans ${video.site} ↗", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -328,7 +340,7 @@ fun EcranReglages(onLien: (String) -> String?, onRetour: () -> Unit) {
 private fun Modifier.panneau(): Modifier = clip(FORME).background(MaterialTheme.colorScheme.surfaceContainer)
 
 @Composable
-private fun BoutonSigne(signe: String, description: String, onClic: (() -> Unit)?) = TextButton(
+private fun BoutonSigne(signe: String, description: String, onClic: (() -> Unit)?) = IconButton(
     { onClic?.invoke() }, Modifier.semantics { contentDescription = description }, enabled = onClic != null,
 ) { Text(signe, Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
 

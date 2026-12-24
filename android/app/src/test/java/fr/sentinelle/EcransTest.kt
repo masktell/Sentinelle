@@ -32,11 +32,13 @@ import fr.sentinelle.donnees.FORMAT
 import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Kiosque
 import fr.sentinelle.donnees.Rubrique
+import fr.sentinelle.donnees.Video
 import fr.sentinelle.ui.Application
 import fr.sentinelle.ui.EcranFiche
 import fr.sentinelle.ui.JournalViewModel
 import fr.sentinelle.ui.Reglages
 import fr.sentinelle.ui.ThemeSentinelle
+import fr.sentinelle.ui.lecteurIntegre
 import java.io.File
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -111,15 +113,26 @@ class EcransTest {
     }
 
     @Test
-    fun `la video s'ouvre depuis la fiche`() {
+    fun `la video se lit dans la fiche, et son titre ouvre le site`() {
         val ouverts = mutableListOf<String>()
         val liens = object : UriHandler { override fun openUri(uri: String) { ouverts += uri } }
-        val fiche = exemple.fiches.first { it.video != null }
+        val video = Video("https://www.youtube.com/watch?v=abc-efg_ijk", "Le but de la victoire", "YouTube", "https://i.ytimg.com/v.jpg", 42, true)
+        val fiche = exemple.fiches.first().copy(video = video)
         ecran.setContent { CompositionLocalProvider(LocalUriHandler provides liens) { ThemeSentinelle { EcranFiche(fiche, Rubrique.FRANCE) {} } } }
-        ecran.onNodeWithText(fiche.video!!.titre).performScrollTo()
+        ecran.onNodeWithText("42 s · Ouvrir dans YouTube ↗", useUnmergedTree = true).performScrollTo()
         capturer("5-video")
-        ecran.onNodeWithText(fiche.video.titre).performClick()
-        assertEquals(listOf(fiche.video.url), ouverts)
+        ecran.onNodeWithText(video.titre).performClick()
+        assertEquals(listOf(video.url), ouverts)
+        ecran.onNodeWithContentDescription("Lire la vidéo").performClick()
+        ecran.onNodeWithContentDescription("Lire la vidéo").assertDoesNotExist()
+        assertEquals(1, ouverts.size)
+    }
+
+    @Test
+    fun `seules les videos connues ont un lecteur`() {
+        assertEquals("https://www.youtube.com/embed/abc-efg_ijk?autoplay=1&playsinline=1&rel=0&hl=fr", lecteurIntegre("https://www.youtube.com/watch?v=abc-efg_ijk"))
+        assertNull(lecteurIntegre("https://www.youtube.com.exemple.fr/watch?v=abc-efg_ijk"))
+        assertNull(lecteurIntegre("https://exemple.fr/video"))
     }
 
     @Test

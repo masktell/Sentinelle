@@ -12,6 +12,7 @@ from .articles import Presse
 from .ia import ErreurIA, Ia
 from .redaction import Evenement, doublons, ecrire, regrouper
 from .tendances import Sujet, a_classer
+from .youtube import YouTube
 
 VERSION = 1
 FICHES = 10  # par liste
@@ -46,7 +47,7 @@ class Edition:
         self.ecartes.append({"nom": e.nom, "volume": e.total, "raison": raison})
 
 
-def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: datetime) -> Edition:
+def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: datetime, youtube: YouTube | None = None) -> Edition:
     sujets = a_classer(tous)
     soumis = {id(s) for s in sujets}
     evenements, ecartes = regrouper(ia, sujets, jour, [s for s in tous if id(s) not in soumis])
@@ -57,7 +58,7 @@ def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: 
         if not a_ecrire:
             break
         with ThreadPoolExecutor(PARALLELE) as equipe:
-            resultats = list(equipe.map(lambda e: _fiche(ia, presse, e, jour, maintenant), a_ecrire))
+            resultats = list(equipe.map(lambda e: _fiche(ia, presse, youtube, e, jour, maintenant), a_ecrire))
         for e, resultat in zip(a_ecrire, resultats):
             if isinstance(resultat, str):
                 edition.ecarter(e, resultat)
@@ -69,12 +70,14 @@ def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: 
     return edition
 
 
-def _fiche(ia: Ia, presse: Presse, e: Evenement, jour: date, maintenant: datetime) -> dict | str:
+def _fiche(ia: Ia, presse: Presse, youtube: YouTube | None, e: Evenement, jour: date, maintenant: datetime) -> dict | str:
     """La fiche, ou la raison pour laquelle il n'y en a pas."""
     articles = presse.lire(e.requetes, maintenant)
     if not articles:
         return "aucun article lisible"
-    videos = presse.videos(articles)
+    videos = []
+    if youtube is not None:
+        videos = youtube.proposer(e.requetes[0][0], [n for a in articles for n in a.videos], maintenant)
     try:
         fiche = ecrire(ia, e, articles, jour, videos)
     except ErreurIA as erreur:
@@ -84,17 +87,17 @@ def _fiche(ia: Ia, presse: Presse, e: Evenement, jour: date, maintenant: datetim
         return fiche["raison"]
     utiles = [articles[n - 1] for n in dict.fromkeys(fiche["sources_utilisees"]) if 1 <= n <= len(articles)]
     video = videos[fiche["video"] - 1] if 1 <= fiche["video"] <= len(videos) else None
-    photo = presse.photo(utiles) or (video and {"url": video.vignette, "site": video.site})
+    photo = presse.photo(utiles) or (video and {"url": video.vignette, "site": "YouTube"})
     journal.info(
         "Écrite : %s (%d article(s) lu(s), %d utile(s), %s, %s).", fiche["titre"], len(articles), len(utiles),
-        "photo" if photo else "sans photo", f"vidéo « {video.titre} »" if video else f"aucune des {len(videos)} vidéo(s)",
+        "photo" if photo else "sans photo", f"vidéo de {video.duree} s « {video.titre} »" if video else f"aucune des {len(videos)} vidéo(s)",
     )
     return {
         "categorie": fiche["categorie"], "titre": fiche["titre"].strip(), "en_bref": fiche["en_bref"].strip(),
         "pourquoi": fiche["pourquoi"].strip(), "article": [p.strip() for p in fiche["article"] if p.strip()],
         "sources": [{"site": a.site, "titre": a.titre, "url": a.url} for a in utiles],
         "image": photo,
-        "video": video and {"url": video.url, "titre": video.titre, "site": video.site, "vignette": video.vignette},
+        "video": video and {"url": video.url, "titre": video.titre, "site": "YouTube", "vignette": video.vignette, "duree": video.duree, "verticale": video.verticale},
     }
 
 

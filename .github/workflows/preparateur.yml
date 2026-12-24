@@ -4,11 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "essai-tendances et essai-pcloud : vérifications sans dépense. normal : prépare et dépose le journal."
+        description: "essai-tendances, essai-pcloud et essai-youtube : vérifications sans dépense. normal : prépare et dépose le journal."
         type: choice
         options:
           - essai-tendances
           - essai-pcloud
+          - essai-youtube
           - normal
         default: essai-tendances
       refaire:
@@ -62,6 +63,7 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           PCLOUD_LIEN_DEPOT: ${{ secrets.PCLOUD_LIEN_DEPOT }}
+          YOUTUBE_CLE: ${{ secrets.YOUTUBE_CLE }}
           MODE: ${{ inputs.mode || 'normal' }}
           REFAIRE: ${{ inputs.refaire }}
         run: |

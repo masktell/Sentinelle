@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import html
 import http.client
-import json
 import logging
 import re
 import urllib.error
@@ -30,7 +29,6 @@ DELAI = 12  # secondes
 TAILLE_MAX = 3_000_000  # octets
 IMAGE_MIN = 10_000  # octets ; en dessous, c'est une vignette ou un logo
 VIDEOS_PAR_ARTICLE = 4
-VIDEOS_MAX = 8  # vidéos proposées à l'IA pour un sujet
 
 journal = logging.getLogger(__name__)
 
@@ -49,16 +47,7 @@ class Article:
     site: str
     texte: str
     image: str = ""  # la photo que le journal destine aux partages
-    videos: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class Video:
-    url: str
-    titre: str
-    auteur: str
-    site: str
-    vignette: str
+    videos: tuple[str, ...] = ()  # numéros YouTube
 
 
 def telecharger(url: str) -> str:
@@ -135,22 +124,6 @@ class Presse:
             except (OSError, http.client.HTTPException, ValueError):
                 continue
         return None
-
-    def videos(self, articles: Iterable[Article]) -> list[Video]:
-        """Les vidéos trouvées dans les articles et toujours en ligne, avec leur titre."""
-        adresses = list(dict.fromkeys(v for a in articles for v in a.videos))[:VIDEOS_MAX]
-        return [v for v in map(self._video, adresses) if v is not None]
-
-    def _video(self, url: str) -> Video | None:
-        site, service = _SERVICES[_hote(url)]
-        try:
-            infos = json.loads(self._lire(f"{service}?{urlencode({'format': 'json', 'url': url})}"))
-            titre, vignette = infos["title"].strip(), infos["thumbnail_url"]
-        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError):
-            return None
-        if not titre or not _hote(vignette):
-            return None
-        return Video(url, titre, str(infos.get("author_name") or ""), site, vignette.replace("http://", "https://", 1))
 
     def _liens(self, recherches, maintenant) -> Iterator[Lien]:
         vus: set[str] = set()
@@ -253,25 +226,14 @@ def extraire_image(page: str, url: str) -> str:
     return ""
 
 
-_SERVICES = {
-    "www.youtube.com": ("YouTube", "https://www.youtube.com/oembed"),
-    "www.dailymotion.com": ("Dailymotion", "https://www.dailymotion.com/services/oembed"),
-}
-_VIDEO = re.compile(
-    r"(?:youtube(?:-nocookie)?\.com/(?:embed/|shorts/|watch\?v=)|youtu\.be/|i\.ytimg\.com/vi/)(?P<youtube>[\w-]{11})(?![\w-])"
-    r"|dailymotion\.com/(?:embed/)?video/(?P<dailymotion>x[a-z0-9]+)"
-)
+_VIDEO = re.compile(r"(?:youtube(?:-nocookie)?\.com/(?:embed/|shorts/|watch\?v=)|youtu\.be/|i\.ytimg\.com/vi/)([\w-]{11})(?![\w-])")
 
 
 def extraire_videos(page: str) -> tuple[str, ...]:
-    """Adresses des vidéos YouTube et Dailymotion, d'abord celles placées dans l'article."""
+    """Numéros des vidéos YouTube, d'abord celles placées dans l'article."""
     page = page.replace("\\/", "/")
     corps = max(_CORPS.findall(page), key=len, default="")
-    adresses = (
-        f"https://www.youtube.com/watch?v={m['youtube']}" if m["youtube"] else f"https://www.dailymotion.com/video/{m['dailymotion']}"
-        for m in _VIDEO.finditer(corps + "\n" + page)
-    )
-    return tuple(dict.fromkeys(adresses))[:VIDEOS_PAR_ARTICLE]
+    return tuple(dict.fromkeys(_VIDEO.findall(corps + "\n" + page)))[:VIDEOS_PAR_ARTICLE]
 
 
 def _paragraphes(source: str) -> str:

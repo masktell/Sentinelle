@@ -39,7 +39,9 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 **Photos.** Chaque fiche prend la photo de partage (`og:image`) du premier article utile dont l'image s'affiche vraiment. Les logos et les images minuscules sont ignorés. Le journal ne contient que l'adresse de la photo et le nom du site : l'application la charge depuis ce site, affiche son nom et la garde dans son cache. Sans photo de presse, la vignette de la vidéo la remplace.
 
-**Vidéos.** Le robot relève les vidéos YouTube et Dailymotion présentes dans les articles et demande leur titre à ces deux services, gratuitement. L'IA retient celle qui montre le sujet, ou aucune. L'application affiche sa vignette et l'ouvre dans YouTube ou Dailymotion.
+**Vidéos.** La plupart des fiches n'en ont pas. Le robot réunit les vidéos YouTube des articles et celles d'une recherche par sujet (30 derniers jours), et garde celles d'une minute au plus (`DUREE_MAX` dans `youtube.py`) que YouTube permet de lire ailleurs que chez lui. L'IA en retient une seulement si les images apportent ce que le texte ne peut pas rendre. L'application la lit dans la fiche avec le lecteur officiel, au format de la vidéo.
+
+**Clé YouTube.** La recherche passe par l'API YouTube Data v3 : gratuite, 100 recherches par jour, une vingtaine par journal. Sans clé, ou une fois la limite atteinte, le journal se fait sans vidéo. La clé se crée sur `console.cloud.google.com` : nouveau projet, activer « YouTube Data API v3 », puis Identifiants, créer une clé d'API limitée à cette API. Aucune facturation n'est à activer.
 
 **Intelligence artificielle.** Elle n'a accès à aucun outil et ne fait aucune recherche web : elle écrit à partir des articles fournis. Le modèle est `MODELE` dans `ia.py`. Le plafond est de 5 $ par mois (`PLAFOND`) : aucune demande n'est envoyée si elle risque de le dépasser.
 
@@ -51,6 +53,7 @@ Onglet Actions, « Préparateur », « Run workflow », depuis `main` :
 |---|---|---|
 | `essai-tendances` | vérifie que Google répond | aucune |
 | `essai-pcloud` | dépose un petit fichier d'essai | aucune |
+| `essai-youtube` | vérifie la clé YouTube | aucune |
 | `normal` | prépare et dépose le journal | oui |
 
 Un journal déjà déposé n'est pas refait, sauf si « refaire » est coché. Le journal est toujours celui de la veille, de minuit à minuit, heure de Paris.

@@ -6,9 +6,10 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
-from .articles import Article, Video
+from .articles import Article
 from .ia import ErreurIA, Ia
 from .tendances import FRANCE, Sujet, cle
+from .youtube import Video
 
 CATEGORIES = ("politique", "international", "economie", "societe", "faits_divers", "sport", "culture", "sciences", "sante", "tech", "meteo")
 LONGUEUR_MOT_CLE = 6  # caractères ; un mot plus court se retrouverait partout
@@ -173,8 +174,10 @@ textes vides. Dans le doute, vrai.
 - article : 3 à 5 paragraphes de 40 à 80 mots : les faits, puis le contexte, puis la suite attendue si elle est connue. \
 Explique en passant qui sont les personnes et les sigles. Entoure de ** les 3 à 6 passages les plus importants de l'article.
 - sources_utilisees : les numéros des articles dont tu t'es servi.
-- video : le numéro de la vidéo proposée qui montre ce sujet précis (résumé du match, bande-annonce, déclaration, images du \
-fait). Juge sur son titre. 0 si aucune ne convient, si aucune n'est proposée ou au moindre doute."""
+- video : presque toujours 0. La plupart des sujets se passent de vidéo. Donne le numéro d'une vidéo proposée seulement si voir \
+les images apporte ce que le texte ne peut pas rendre (un but, un geste, une scène, un extrait de film, un phénomène) ET si son \
+titre, sa chaîne et sa date montrent qu'il s'agit bien de ce sujet précis. Préfère le français, puis un média, une ligue ou un \
+studio connu. Jamais une annonce lue face caméra, une rumeur, un montage d'amateur ni un ancien match. Au moindre doute, 0."""
 
 
 def ecrire(ia: Ia, evenement: Evenement, articles: list[Article], jour: date, videos: Sequence[Video] = ()) -> dict:
@@ -186,7 +189,7 @@ def ecrire(ia: Ia, evenement: Evenement, articles: list[Article], jour: date, vi
     for i, a in enumerate(articles, 1):
         message += [f"=== ARTICLE {i} | {a.site} | {a.titre} ===", a.texte, ""]
     if videos:
-        message += ["=== VIDÉOS PROPOSÉES ==="] + [f"{i} | {v.site} | {v.auteur} | {v.titre}" for i, v in enumerate(videos, 1)]
+        message += ["=== VIDÉOS PROPOSÉES ==="] + [f"{i} | {v.auteur} | {v.date} | {v.duree} s | {v.titre}" for i, v in enumerate(videos, 1)]
     systeme, texte = _ECRIRE.format(jour=en_toutes_lettres(jour)), "\n".join(message)
     fiche = ia.demander(systeme, texte, SCHEMA_FICHE)
     if defauts := controler(fiche, len(articles)):

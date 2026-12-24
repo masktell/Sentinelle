@@ -8,7 +8,7 @@ Un robot relève les recherches Google les plus fréquentes de la veille, lit la
 
 - **France** : les 10 sujets les plus cherchés en France.
 - **Monde** : les 10 sujets les plus cherchés dans l'ensemble des pays couverts par Google Trends.
-- **Une fiche** : une photo, le fait en bref, pourquoi on en parle, un article de deux minutes, une vidéo quand il y en a une sur le sujet, et les sources à ouvrir.
+- **Une fiche** : une photo, le fait en bref, pourquoi on en parle, un article de deux minutes, parfois une vidéo d'une minute au plus à regarder sur place, et les sources à ouvrir.
 - **Un événement = une fiche** : un match cherché sous vingt noms et en dix langues n'apparaît qu'une fois.
 - Les journaux déjà reçus se lisent sans réseau. Une photo demande Internet la première fois qu'elle s'affiche.
 
@@ -17,7 +17,7 @@ Les fiches sont écrites par une intelligence artificielle à partir des article
 ## Mise en route
 
 1. Dans pCloud, créer un dossier pour les journaux, puis deux liens : un **lien de dépôt** (pour y ajouter des fichiers) et un **lien de lecture**.
-2. Sur GitHub : Settings, Secrets and variables, Actions, « New repository secret ». Créer `PCLOUD_LIEN_DEPOT` (le lien de dépôt) et `ANTHROPIC_API_KEY` (une clé de la Console Claude).
+2. Sur GitHub : Settings, Secrets and variables, Actions, « New repository secret ». Créer `PCLOUD_LIEN_DEPOT` (le lien de dépôt) et `ANTHROPIC_API_KEY` (une clé de la Console Claude). Pour les vidéos, ajouter `YOUTUBE_CLE` (une clé gratuite de l'API YouTube Data, voir le guide technique).
 3. Onglet Actions, « Préparateur », « Run workflow » : lancer `essai-pcloud`, puis `normal`.
 4. Dans l'application : Réglages, coller le lien de lecture.
 

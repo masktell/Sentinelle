@@ -54,7 +54,12 @@ data class Source(val site: String, val titre: String, val url: String)
 data class Image(val url: String, val site: String)
 
 @Serializable
-data class Video(val url: String, val titre: String, val site: String, val vignette: String)
+data class Video(
+    val url: String, val titre: String, val site: String, val vignette: String,
+    /** En secondes. */
+    val duree: Int = 0,
+    val verticale: Boolean = false,
+)
 
 enum class Rubrique(val nom: String) { FRANCE("France"), MONDE("Monde") }
 

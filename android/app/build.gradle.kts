@@ -11,8 +11,8 @@ android {
         applicationId = "fr.sentinelle"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
     }
     // La clé de signature reste sur le PC.
     buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }

@@ -1,5 +1,6 @@
 """Tests sans réseau ni clé."""
 import json
+import urllib.error
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, urlsplit
@@ -7,9 +8,10 @@ from urllib.parse import parse_qs, quote, urlsplit
 import pytest
 
 from sentinelle import articles, cli, edition, ia, redaction, tendances
-from sentinelle.articles import Article, Presse, Video
+from sentinelle.articles import Article, Presse
 from sentinelle.etat import Etat, charger, enregistrer
 from sentinelle.tendances import Refus, Sujet, Tendance
+from sentinelle.youtube import Video, YouTube
 
 JOUR = date(2026, 12, 23)
 MAINTENANT = datetime(2026, 12, 24, 2, tzinfo=timezone.utc)
@@ -175,17 +177,56 @@ def test_photo_qui_ne_s_affiche_pas_remplacee_par_la_suivante():
 
 def test_videos_de_l_article_d_abord_et_sans_repetition():
     page = r'''<script>"https:\/\/www.youtube.com\/embed\/menu_menu_1"</script><article><iframe src="https://www.youtube-nocookie.com/embed/abcdefghijk?rel=0">
-    </iframe><a href="https://youtu.be/abcdefghijk">v</a><iframe src="https://www.dailymotion.com/embed/video/x8jq2bd"></iframe></article>'''
-    assert articles.extraire_videos(page) == tuple(
-        f"https://www.{v}" for v in ("youtube.com/watch?v=abcdefghijk", "dailymotion.com/video/x8jq2bd", "youtube.com/watch?v=menu_menu_1")
+    </iframe><a href="https://youtu.be/abcdefghijk">v</a><a href="https://youtube.com/shorts/short-short">s</a></article>'''
+    assert articles.extraire_videos(page) == ("abcdefghijk", "short-short", "menu_menu_1")
+
+
+# --- YouTube ---
+
+
+def detail(numero, duree="PT1M", direct="none", integrable=True, hauteur=1280):
+    return {
+        "id": numero, "contentDetails": {"duration": duree}, "status": {"embeddable": integrable},
+        "player": {"embedHeight": str(hauteur), "embedWidth": "720"},
+        "snippet": {"title": "L'AEK gagne", "channelTitle": "Ligue", "publishedAt": "2026-12-23T20:00:00Z", "liveBroadcastContent": direct,
+                    "thumbnails": {"high": {"url": "https://i.ytimg.com/v.jpg"}}},
+    }
+
+
+class FauxYouTube:
+    def __init__(self, trouves, *details):
+        self.trouves, self.details, self.demandes = trouves, details, []
+
+    def __call__(self, url, cle):
+        self.demandes.append((url, cle))
+        return json.dumps({"items": [{"id": {"videoId": n}} for n in self.trouves] if "/search?" in url else list(self.details)})
+
+
+def test_seules_les_videos_d_une_minute_au_plus_sont_proposees():
+    service = FauxYouTube(
+        ["b", "c", "d", "e", "a", "f"], detail("a"), detail("b", "PT1M1S"), detail("c", "PT2M10S"), detail("d", "PT20S", "live"),
+        detail("e", "PT20S", integrable=False), detail("f", "PT1H"), detail("article", "PT45S", hauteur=405),
     )
+    videos = YouTube("SECRET", service).proposer("aek", ["article"], MAINTENANT)
+    assert videos[1:] == [VIDEO]
+    assert (videos[0].url[-7:], videos[0].duree, videos[0].verticale) == ("article", 45, False)
+    assert all(cle == "SECRET" and "SECRET" not in url for url, cle in service.demandes)
+    assert parse_qs(urlsplit(service.demandes[0][0]).query)["publishedAfter"] == ["2026-11-24T02:00:00Z"]
 
 
-def test_une_video_retiree_est_ignoree():
-    bonne, retiree = "https://www.youtube.com/watch?v=abcdefghijk", "https://www.youtube.com/watch?v=retiree____"
-    infos = json.dumps({"title": "Le résumé", "author_name": "Chaîne", "thumbnail_url": "https://i.ytimg.com/v.jpg"})
-    web = FauxWeb({}, {f"https://www.youtube.com/oembed?format=json&url={quote(bonne, safe='')}": infos})
-    assert Presse(web).videos([Article("u", "t", "s", "x", "", (retiree, bonne))]) == [VIDEO]
+def test_youtube_s_arrete_au_premier_refus_mais_pas_apres_une_panne():
+    demandes = []
+
+    def interroger(url, cle):
+        demandes.append(url)
+        if len(demandes) == 1:
+            raise OSError("panne")
+        raise urllib.error.HTTPError(url, 403, "quota", None, None)
+
+    youtube = YouTube("c", interroger)
+    assert [youtube.proposer("x", [], MAINTENANT) for _ in range(4)] == [[]] * 4
+    assert len(demandes) == 2
+    assert YouTube("", interroger).proposer("x", ["a"], MAINTENANT) == [] and len(demandes) == 2
 
 
 # --- Regroupement, fiches, édition ---
@@ -214,7 +255,7 @@ def fiche(titre, **autres):
     } | autres
 
 
-VIDEO = Video("https://www.youtube.com/watch?v=abcdefghijk", "Le résumé", "Chaîne", "YouTube", "https://i.ytimg.com/v.jpg")
+VIDEO = Video("https://www.youtube.com/watch?v=a", "L'AEK gagne", "Ligue", "https://i.ytimg.com/v.jpg", "2026-12-23", 60, True)
 
 
 class FaussePresse:
@@ -223,9 +264,6 @@ class FaussePresse:
 
     def photo(self, articles):
         return self._photo
-
-    def videos(self, articles):
-        return [VIDEO]
 
     def lire(self, recherches, maintenant):
         return [] if recherches[0][0] in self.sans else [Article("https://a.fr", "T", "a.fr", "texte")]
@@ -299,12 +337,15 @@ def test_fiche_incomplete_refaite_une_fois_puis_abandonnee():
 
 def test_photo_et_video_accompagnent_la_fiche():
     def seule(numero, photo):
-        e = edition.preparer(FausseIa(fiches={"s0": fiche("s0", video=numero)}), FaussePresse(photo=photo), sujets_france(1), JOUR, MAINTENANT)
+        ia_ = FausseIa({"evenements": [groupe([1], "Match")], "pratiques": []}, {"Match": fiche("m", video=numero)})
+        youtube = YouTube("c", FauxYouTube(["a"], detail("a")))
+        e = edition.preparer(ia_, FaussePresse(photo=photo), sujets_france(1), JOUR, MAINTENANT, youtube)
         return next(iter(e.fiches.values()))
 
     photo = {"url": "https://a.fr/p.jpg", "site": "a.fr"}
     avec = seule(1, photo)
-    assert avec["image"] == photo and avec["video"]["url"] == VIDEO.url
+    assert avec["image"] == photo
+    assert avec["video"] == {"url": VIDEO.url, "titre": VIDEO.titre, "site": "YouTube", "vignette": VIDEO.vignette, "duree": 60, "verticale": True}
     assert seule(1, None)["image"] == {"url": VIDEO.vignette, "site": "YouTube"}
     assert seule(9, None)["video"] is None and seule(0, None)["image"] is None
 

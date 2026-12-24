@@ -17,9 +17,10 @@ from .etat import charger, enregistrer
 from .ia import MODELE, TARIFS, Compteur, ErreurIA, IaClaude, PlafondAtteint
 from .pcloud import DepotPcloud, ErreurDepot
 from .tendances import PARIS, ErreurTendances, collecter, reunir
+from .youtube import YouTube
 
 RACINE = Path(__file__).resolve().parents[2]
-MODES = ("essai-pcloud", "essai-tendances", "normal")
+MODES = ("essai-pcloud", "essai-tendances", "essai-youtube", "normal")
 
 journal = logging.getLogger(__name__)
 
@@ -52,6 +53,12 @@ def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE) -> No
     if mode == "essai-tendances":
         essayer_tendances(jour_couvert(maintenant))
         return
+    if mode == "essai-youtube":
+        videos = YouTube(_secret("YOUTUBE_CLE")).proposer("actualité du jour", [], maintenant)
+        if not videos:
+            raise ErreurConfiguration("YouTube n'a rien donné : vérifier la clé YOUTUBE_CLE.")
+        journal.info("YouTube répond : %s.", " ; ".join(f"{v.titre} ({v.duree} s)" for v in videos))
+        return
     depot = DepotPcloud(_secret("PCLOUD_LIEN_DEPOT"))
     if mode == "essai-pcloud":
         nom = f"essai-{maintenant:%Y%m%dT%H%M%SZ}.json"
@@ -72,10 +79,13 @@ def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE) -> No
         etat.depenses[mois] = round(total, 6)
         enregistrer(etat, chemin)
 
+    cle_youtube = os.environ.get("YOUTUBE_CLE", "").strip()
+    if not cle_youtube:
+        journal.warning("Le secret YOUTUBE_CLE manque : aucune vidéo ne sera proposée.")
     ia = IaClaude(anthropic.Anthropic(api_key=_secret("ANTHROPIC_API_KEY")), Compteur(avant, noter), modele)
     try:
         tendances = collecter(jour, time.sleep)
-        edition = preparer(ia, Presse(), reunir(tendances), jour, maintenant)
+        edition = preparer(ia, Presse(), reunir(tendances), jour, maintenant, YouTube(cle_youtube))
         if not edition.choisis():
             raise ErreurTendances("Aucune fiche n'a pu être écrite.")
         nom, contenu = fichier_jour(edition, jour, len(tendances), maintenant)
