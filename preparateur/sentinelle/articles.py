@@ -19,7 +19,7 @@ from email.utils import parsedate_to_datetime
 from threading import Lock
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-AGENT = "Mozilla/5.0 (compatible; ActualitesPreparateur/1.0)"
+AGENT = "Mozilla/5.0 (compatible; SentinellePreparateur/1.0)"
 ARTICLES_MAX = 5
 LIENS_MAX = 40  # liens essayés au plus pour un sujet
 LONGUEUR_MIN = 700  # caractères ; en dessous, c'est un chapeau ou un article réservé aux abonnés

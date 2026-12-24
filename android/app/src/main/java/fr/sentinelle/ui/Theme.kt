@@ -1,4 +1,4 @@
-package fr.actualites.ui
+package fr.sentinelle.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -48,7 +48,7 @@ fun genre(categorie: String): Genre = when (categorie) {
 }
 
 @Composable
-fun ThemeActualites(contenu: @Composable () -> Unit) = MaterialTheme(colorScheme = COULEURS) {
+fun ThemeSentinelle(contenu: @Composable () -> Unit) = MaterialTheme(colorScheme = COULEURS) {
     Surface(Modifier.fillMaxSize().drawBehind {
         drawRect(COULEURS.background)
         val pas = 28.dp.toPx()

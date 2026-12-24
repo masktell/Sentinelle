@@ -1,4 +1,4 @@
-package fr.actualites.donnees
+package fr.sentinelle.donnees
 
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter

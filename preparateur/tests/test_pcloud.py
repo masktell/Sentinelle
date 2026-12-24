@@ -9,8 +9,8 @@ from email.policy import HTTP
 
 import pytest
 
-from actualites import pcloud
-from actualites.pcloud import DepotPcloud, ErreurDepot
+from sentinelle import pcloud
+from sentinelle.pcloud import DepotPcloud, ErreurDepot
 
 CODE = "kZsecretXYZ"
 US = f"https://u.pcloud.link/#page=puplink&code={CODE}"

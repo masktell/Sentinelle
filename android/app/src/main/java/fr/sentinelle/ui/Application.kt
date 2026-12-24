@@ -1,4 +1,4 @@
-package fr.actualites.ui
+package fr.sentinelle.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -54,11 +54,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import fr.actualites.donnees.Fiche
-import fr.actualites.donnees.Journal
-import fr.actualites.donnees.Rubrique
-import fr.actualites.donnees.dateCourte
-import fr.actualites.donnees.volume
+import fr.sentinelle.donnees.Fiche
+import fr.sentinelle.donnees.Journal
+import fr.sentinelle.donnees.Rubrique
+import fr.sentinelle.donnees.dateCourte
+import fr.sentinelle.donnees.volume
 import java.util.Locale
 
 private val FORME = RoundedCornerShape(8.dp)
@@ -105,7 +105,7 @@ fun EcranListe(
     onAvant: (() -> Unit)?, onApres: (() -> Unit)?, onFiche: (Int) -> Unit, onActualiser: () -> Unit, onReglages: () -> Unit,
 ) = Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Actualités", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Sentinelle", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         if (etat.chargement) CircularProgressIndicator(Modifier.padding(12.dp).heightIn(max = 24.dp).widthIn(max = 24.dp), strokeWidth = 2.dp)
         else if (!etat.exemple) BoutonSigne("↻", "Actualiser", onActualiser)
         BoutonSigne("⚙", "Réglages", onReglages)

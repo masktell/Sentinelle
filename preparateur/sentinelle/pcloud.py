@@ -149,7 +149,7 @@ class DepotPcloud:
             data=corps,
             headers={
                 "Content-Type": f"multipart/form-data; boundary={separation}",
-                "User-Agent": "actualites-preparateur",
+                "User-Agent": "sentinelle-preparateur",
             },
             method="POST",
         )

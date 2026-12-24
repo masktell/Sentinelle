@@ -1,4 +1,4 @@
-package fr.actualites.donnees
+package fr.sentinelle.donnees
 
 import java.io.File
 import java.io.IOException

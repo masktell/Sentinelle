@@ -1,3 +1,3 @@
-<resources><style name="Theme.Actualites" parent="android:Theme.Material.NoActionBar">
+<resources><style name="Theme.Sentinelle" parent="android:Theme.Material.NoActionBar">
     <item name="android:windowBackground">@color/fond</item>
 </style></resources>

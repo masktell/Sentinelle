@@ -1,4 +1,4 @@
-package fr.actualites.ui
+package fr.sentinelle.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text

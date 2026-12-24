@@ -1,10 +1,10 @@
-package fr.actualites
+package fr.sentinelle
 
-import fr.actualites.donnees.Dossier
-import fr.actualites.donnees.ErreurPcloud
-import fr.actualites.donnees.Kiosque
-import fr.actualites.donnees.Raison
-import fr.actualites.donnees.Rubrique
+import fr.sentinelle.donnees.Dossier
+import fr.sentinelle.donnees.ErreurPcloud
+import fr.sentinelle.donnees.Kiosque
+import fr.sentinelle.donnees.Raison
+import fr.sentinelle.donnees.Rubrique
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows

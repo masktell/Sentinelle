@@ -5,10 +5,10 @@ plugins {
 }
 
 android {
-    namespace = "fr.actualites"
+    namespace = "fr.sentinelle"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
-        applicationId = "fr.actualites"
+        applicationId = "fr.sentinelle"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

@@ -1,4 +1,4 @@
-# Actualités : le guide technique
+# Sentinelle : le guide technique
 
 ## Contenu du dépôt
 
@@ -68,4 +68,4 @@ python -m venv .venv
 .venv/Scripts/python -m pytest -q -W error
 ```
 
-Application, depuis Git Bash : `outils/compiler.sh`. L'APK est placé dans `android/app/build/`. La compilation se fait dans `~/.compilation/actualites`, car les outils Android refusent les accents dans un chemin.
+Application, depuis Git Bash : `outils/compiler.sh`. L'APK est placé dans `android/app/build/`. La compilation se fait dans `~/.compilation/sentinelle`, car les outils Android refusent les accents dans un chemin.

@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "actualites"
+name = "sentinelle"
 version = "0.1.0"
 description = "Préparateur des fiches d'actualité tirées des tendances de recherche"
 requires-python = ">=3.13"
@@ -13,7 +13,7 @@ dependencies = ["anthropic==1.17.0", "tzdata"]
 dev = ["pytest==9.2.0"]
 
 [tool.setuptools]
-packages = ["actualites"]
+packages = ["sentinelle"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

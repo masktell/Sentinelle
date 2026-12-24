@@ -1,4 +1,4 @@
-# Actualités
+# Sentinelle
 
 **De quoi tout le monde parle, et pourquoi.**
 

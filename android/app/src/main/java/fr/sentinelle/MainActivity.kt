@@ -1,4 +1,4 @@
-package fr.actualites
+package fr.sentinelle
 
 import android.graphics.Color
 import android.os.Bundle
@@ -10,12 +10,12 @@ import androidx.activity.viewModels
 import androidx.core.content.edit
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import fr.actualites.donnees.FORMAT
-import fr.actualites.donnees.Kiosque
-import fr.actualites.ui.Application
-import fr.actualites.ui.JournalViewModel
-import fr.actualites.ui.Reglages
-import fr.actualites.ui.ThemeActualites
+import fr.sentinelle.donnees.FORMAT
+import fr.sentinelle.donnees.Kiosque
+import fr.sentinelle.ui.Application
+import fr.sentinelle.ui.JournalViewModel
+import fr.sentinelle.ui.Reglages
+import fr.sentinelle.ui.ThemeSentinelle
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
         val barre = SystemBarStyle.dark(Color.TRANSPARENT) // le thème est toujours sombre
         enableEdgeToEdge(barre, barre)
         super.onCreate(savedInstanceState)
-        setContent { ThemeActualites { Application(modele) } }
+        setContent { ThemeSentinelle { Application(modele) } }
     }
 
     override fun onRestart() {

@@ -1,9 +1,9 @@
-package fr.actualites
+package fr.sentinelle
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import org.junit.Assert.assertEquals
-import fr.actualites.ui.lireMarques
+import fr.sentinelle.ui.lireMarques
 import org.junit.Test
 
 class TexteMarqueTest {

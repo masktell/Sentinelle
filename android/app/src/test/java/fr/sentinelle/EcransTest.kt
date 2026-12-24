@@ -1,4 +1,4 @@
-package fr.actualites
+package fr.sentinelle
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -16,15 +16,15 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
-import fr.actualites.donnees.Dossier
-import fr.actualites.donnees.FORMAT
-import fr.actualites.donnees.Journal
-import fr.actualites.donnees.Kiosque
-import fr.actualites.donnees.Rubrique
-import fr.actualites.ui.Application
-import fr.actualites.ui.JournalViewModel
-import fr.actualites.ui.Reglages
-import fr.actualites.ui.ThemeActualites
+import fr.sentinelle.donnees.Dossier
+import fr.sentinelle.donnees.FORMAT
+import fr.sentinelle.donnees.Journal
+import fr.sentinelle.donnees.Kiosque
+import fr.sentinelle.donnees.Rubrique
+import fr.sentinelle.ui.Application
+import fr.sentinelle.ui.JournalViewModel
+import fr.sentinelle.ui.Reglages
+import fr.sentinelle.ui.ThemeSentinelle
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -52,7 +52,7 @@ class EcransTest {
 
     private fun ouvrir(dossier: Dossier = FauxDossier(emptyMap())) {
         val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), reglages, { exemple }, { dossier }, Dispatchers.Unconfined)
-        ecran.setContent { ThemeActualites { Application(modele) } }
+        ecran.setContent { ThemeSentinelle { Application(modele) } }
     }
 
     /** Image de l'écran, écrite seulement si la variable CAPTURES donne un dossier. */

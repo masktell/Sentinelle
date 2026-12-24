@@ -1,15 +1,15 @@
-package fr.actualites.ui
+package fr.sentinelle.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import fr.actualites.donnees.ClientPcloud
-import fr.actualites.donnees.Dossier
-import fr.actualites.donnees.ErreurLien
-import fr.actualites.donnees.ErreurPcloud
-import fr.actualites.donnees.Journal
-import fr.actualites.donnees.Kiosque
-import fr.actualites.donnees.LienPcloud
-import fr.actualites.donnees.lireLien
+import fr.sentinelle.donnees.ClientPcloud
+import fr.sentinelle.donnees.Dossier
+import fr.sentinelle.donnees.ErreurLien
+import fr.sentinelle.donnees.ErreurPcloud
+import fr.sentinelle.donnees.Journal
+import fr.sentinelle.donnees.Kiosque
+import fr.sentinelle.donnees.LienPcloud
+import fr.sentinelle.donnees.lireLien
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers

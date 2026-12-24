@@ -6,10 +6,10 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
 
-from actualites import articles, cli, edition, ia, redaction, tendances
-from actualites.articles import Article, Presse
-from actualites.etat import Etat, charger, enregistrer
-from actualites.tendances import Refus, Sujet, Tendance
+from sentinelle import articles, cli, edition, ia, redaction, tendances
+from sentinelle.articles import Article, Presse
+from sentinelle.etat import Etat, charger, enregistrer
+from sentinelle.tendances import Refus, Sujet, Tendance
 
 JOUR = date(2026, 12, 23)
 MAINTENANT = datetime(2026, 12, 24, 2, tzinfo=timezone.utc)

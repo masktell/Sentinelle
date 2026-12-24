@@ -67,7 +67,7 @@ jobs:
         run: |
           arguments=(--mode "$MODE")
           if [ "$REFAIRE" = "true" ]; then arguments+=(--refaire); fi
-          python -m actualites.cli "${arguments[@]}"
+          python -m sentinelle.cli "${arguments[@]}"
 
       - name: Enregistrer l'état
         if: always()
