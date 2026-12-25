@@ -324,6 +324,13 @@ def test_un_sujet_ecarte_laisse_sa_place_au_suivant():
     assert len(client.ecrites) == len(set(client.ecrites))
 
 
+def test_un_journal_sans_assez_de_tours_ne_contient_que_des_fiches_ecrites(monkeypatch):
+    monkeypatch.setattr(edition, "TOURS", 1)
+    e = edition.preparer(FausseIa(), FaussePresse(sans=("s0", "s4")), sujets_france(20), JOUR, MAINTENANT)
+    lu = json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])
+    assert [lu["fiches"][i]["titre"] for i in lu["france"]] == ["s1", "s2", "s3", "s5", "s6", "s7", "s8", "s9"]
+
+
 def test_deux_fiches_sur_la_meme_histoire_n_en_font_qu_une():
     e = edition.preparer(FausseIa(doublons=[[[1, 3]]]), FaussePresse(), sujets_france(12), JOUR, MAINTENANT)
     assert [x.nom for x in e.france()] == ["s0", "s1", *(f"s{i}" for i in range(3, 11))]
@@ -527,6 +534,17 @@ def test_les_jours_sans_credit_sont_tous_faits_apres_la_recharge(robot):
     assert robot.lancer(28) == []
 
 
+def test_un_echec_est_signale_a_l_application_jusqu_au_prochain_journal(robot):
+    for panne, raison in ((SANS_CREDIT, "credit"), (ia.PlafondAtteint("5 $"), "plafond"), (refus_ia(500, "panne"), "panne")):
+        with pytest.raises(type(panne)):
+            robot.lancer(25, panne)
+        [(nom, index)] = robot.deposes
+        assert nom.startswith("index-") and index["jours"] == []
+        assert index["alerte"] == {"raison": raison, "jours": ["2026-12-24"]}
+    robot.lancer(26)
+    assert "alerte" not in robot.deposes[-1][1]
+
+
 def test_un_jour_impossible_n_empeche_pas_les_autres(robot):
     with pytest.raises(anthropic.APIStatusError):
         robot.lancer(25, SANS_CREDIT)
@@ -534,6 +552,10 @@ def test_un_jour_impossible_n_empeche_pas_les_autres(robot):
         robot.lancer(26, ia.ErreurIA("illisible"), rates={25})
     assert [n[:10] for n, _ in robot.deposes][:1] == ["2026-12-24"]
     assert [j.day for j in robot.attente.jours()] == [25]
+    with pytest.raises(KeyError):
+        robot.lancer(27, KeyError("imprévu"), rates={26})
+    assert [n[:10] for n, _ in robot.deposes][:1] == ["2026-12-25"]
+    assert robot.deposes[-1][1]["alerte"] == {"raison": "panne", "jours": ["2026-12-26"]}
 
 
 def test_les_jours_rates_sont_faits_meme_si_google_ne_repond_plus(robot, monkeypatch):

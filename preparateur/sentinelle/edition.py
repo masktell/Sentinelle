@@ -69,8 +69,10 @@ def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: 
                 e.importance = resultat.pop("importance")
                 edition.fiches[id(e)] = resultat
         _fusionner(ia, edition)
+    # Retirer un sujet en ferait monter un autre, sans fiche lui aussi : seuls restent les sujets écrits.
     for e in [e for e in edition.choisis() if id(e) not in edition.fiches]:
         edition.ecarter(e, "pas eu le temps d'écrire la fiche")
+    edition.evenements = [e for e in edition.evenements if id(e) in edition.fiches]
     return edition
 
 
@@ -150,8 +152,8 @@ def fichier_jour(edition: Edition, jour: date, pays_lus: int, maintenant: dateti
     return f"{jour.isoformat()}_journal-{hashlib.sha256(contenu).hexdigest()[:12]}.json", contenu
 
 
-def fichier_index(jours: dict[str, str], maintenant: datetime) -> tuple[str, bytes]:
-    """Liste de tous les journaux ; l'application lit l'index le plus récent."""
+def fichier_index(jours: dict[str, str], maintenant: datetime, alerte: dict | None = None) -> tuple[str, bytes]:
+    """Liste de tous les journaux ; l'application lit l'index le plus récent, et affiche son alerte s'il en a une."""
     instant = maintenant.astimezone(timezone.utc)
     liste = [{"jour": j, "fichier": f} for j, f in sorted(jours.items(), reverse=True)]
-    return f"index-{instant:%Y%m%dT%H%M%SZ}.json", en_json({"version": VERSION, "jours": liste})
+    return f"index-{instant:%Y%m%dT%H%M%SZ}.json", en_json({"version": VERSION, "jours": liste} | ({"alerte": alerte} if alerte else {}))

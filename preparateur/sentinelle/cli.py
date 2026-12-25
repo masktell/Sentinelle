@@ -74,6 +74,20 @@ def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE, reche
 
 
 def preparer_journaux(depot: DepotPcloud, modele: str, refaire: bool, donnees: Path, maintenant: datetime) -> None:
+    """Prépare les journaux. Un échec est signalé à l'application, par une alerte que le prochain journal réussi efface."""
+    try:
+        _preparer_journaux(depot, modele, refaire, donnees, maintenant)
+    except Exception as e:
+        raison = "credit" if credit_epuise(e) else "plafond" if isinstance(e, PlafondAtteint) else "panne"
+        alerte = {"raison": raison, "jours": [j.isoformat() for j in Attente(donnees / "attente").jours()]}
+        try:
+            depot.deposer(*fichier_index(charger(donnees / "etat.json").jours, datetime.now(timezone.utc), alerte))
+        except ErreurDepot as erreur:
+            journal.warning("Alerte impossible à déposer : %s", erreur)
+        raise
+
+
+def _preparer_journaux(depot: DepotPcloud, modele: str, refaire: bool, donnees: Path, maintenant: datetime) -> None:
     """Le journal de la veille, puis ceux des jours ratés, du plus récent au plus ancien.
 
     Les recherches de la veille sont mises à l'abri avant toute demande à l'IA. Un jour raté reste en attente.
@@ -112,8 +126,10 @@ def preparer_journaux(depot: DepotPcloud, modele: str, refaire: bool, donnees: P
                     break
                 try:
                     nom, contenu = _journal(ia, presse, youtube, jour, attente.lire(jour), maintenant)
-                except (ErreurIA, ErreurTendances) as e:  # propre à ce jour : les autres peuvent réussir
-                    journal.error("Journal du %s impossible : %s", jour, e)
+                except (PlafondAtteint, anthropic.APIError):
+                    raise
+                except Exception as e:  # propre à ce jour : les autres peuvent réussir
+                    journal.error("Journal du %s impossible.", jour, exc_info=e)
                     erreur = e
                     continue
                 depot.deposer(nom, contenu)
