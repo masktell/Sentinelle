@@ -193,6 +193,24 @@ class EcransTest {
     }
 
     @Test
+    fun `une alerte du robot s'affiche jusqu'au journal suivant`() {
+        reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
+        val nom = "2026-12-23_journal-aaaaaaaaaaaa.json"
+        val jours = """"version":1,"jours":[{"jour":"2026-12-23","fichier":"$nom"}]"""
+        val echec = mapOf("index-20261226T020000Z.json" to """{$jours,"alerte":{"raison":"credit","jours":["2026-12-25","2026-12-24"]}}""", nom to journal("2026-12-23", "Ancien"))
+        var source = FauxDossier(echec)
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
+        ecran.setContent { ThemeSentinelle { Application(modele) } }
+        val alerte = "Crédit Claude épuisé : rechargez-le. Les 2 journaux manquants seront préparés aux prochains passages du robot."
+        ecran.onNodeWithText(alerte).assertIsDisplayed()
+        ecran.onNodeWithText("Ancien").assertIsDisplayed()
+        capturer("9-alerte")
+        source = FauxDossier(echec + ("index-20261227T020000Z.json" to "{$jours}"))
+        ecran.runOnIdle { modele.actualiser() }
+        ecran.onNodeWithText(alerte).assertDoesNotExist()
+    }
+
+    @Test
     fun `le calendrier se lit d'un coup d'oeil`() {
         ecran.setContent { ThemeSentinelle { Calendrier(listOf("2026-12-25", "2026-12-24", "2026-12-23"), "2026-12-24", {}) {} } }
         ecran.onNodeWithText("Décembre 2026").assertIsDisplayed()

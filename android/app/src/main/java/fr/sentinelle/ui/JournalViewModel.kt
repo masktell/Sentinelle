@@ -35,6 +35,8 @@ data class Etat(
     val exemple: Boolean = false,
     val chargement: Boolean = false,
     val message: String? = null,
+    /** Ce que le robot signale quand il n'a pas pu préparer un journal. */
+    val alerte: String? = null,
 )
 
 class JournalViewModel(
@@ -122,6 +124,7 @@ class JournalViewModel(
                 jours to ((enLecture ?: choisi)?.takeIf { it in jours } ?: jours.firstOrNull())?.let(kiosque::ouvrir)
             }
         }
-        _etat.update { it.copy(jours = jours, journal = journal, exemple = sansLien) }
+        val alerte = if (sansLien) null else withContext(fond) { kiosque.alerte()?.texte() }
+        _etat.update { it.copy(jours = jours, journal = journal, exemple = sansLien, alerte = alerte) }
     }
 }

@@ -30,8 +30,9 @@ class Kiosque(private val dossier: File) {
             ?: throw ErreurPcloud("Le dossier ne contient encore aucun journal.", Raison.DOSSIER_VIDE)
         val index = decoder<Index>(source.telecharger(distants.getValue(nomIndex)))
         if (index.version != VERSION_LUE) throw ErreurPcloud("Ces journaux demandent une version plus récente de l’application.", Raison.SERVICE)
-        val attendus = index.jours.map { it.fichier }.filter { NOM_JOURNAL.matches(it) && it in distants }
         dossier.mkdirs()
+        if (index.alerte == null) fichierAlerte.delete() else fichierAlerte.writeText(FORMAT.encodeToString(index.alerte))
+        val attendus = index.jours.map { it.fichier }.filter { NOM_JOURNAL.matches(it) && it in distants }
         val presents = fichiers().map { it.name }.toSet()
         val manquants = attendus.filter { it !in presents }
         for (nom in manquants) {
@@ -45,7 +46,15 @@ class Kiosque(private val dossier: File) {
         return manquants.size
     }
 
-    fun vider() = fichiers().forEach { it.delete() }
+    /** La dernière alerte du robot, s'il n'a pas réussi depuis. */
+    fun alerte(): Alerte? = runCatching { FORMAT.decodeFromString<Alerte>(fichierAlerte.readText()) }.getOrNull()
+
+    fun vider() {
+        fichiers().forEach { it.delete() }
+        fichierAlerte.delete()
+    }
+
+    private val fichierAlerte = File(dossier, "alerte.json")
 
     private fun fichiers(): List<File> = dossier.listFiles { f -> NOM_JOURNAL.matches(f.name) }.orEmpty().toList()
 

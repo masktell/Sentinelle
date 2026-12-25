@@ -144,8 +144,8 @@ fun EcranListe(
     }
     if (nouvelleVersion != null) BandeauVersion(nouvelleVersion)
     val message = etat.message ?: if (etat.exemple) "Journal d’exemple. Ajoutez le lien de votre dossier pCloud dans les réglages." else null
-    if (message != null) Text(
-        message, Modifier.padding(horizontal = MARGE, vertical = 6.dp).fillMaxWidth().panneau().padding(16.dp, 12.dp),
+    for (texte in listOfNotNull(etat.alerte, message)) Text(
+        texte, Modifier.padding(horizontal = MARGE, vertical = 6.dp).fillMaxWidth().panneau().padding(16.dp, 12.dp),
         style = MaterialTheme.typography.bodyMedium, color = AMBRE,
     )
     Box(Modifier.weight(1f)) {

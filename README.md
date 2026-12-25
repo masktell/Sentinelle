@@ -11,6 +11,7 @@ Un robot relève les recherches Google les plus fréquentes de la veille, lit la
 - **Une fiche** : une photo, le fait en bref, pourquoi on en parle, un article de deux minutes, parfois une vidéo d'une minute au plus à regarder sur place, et les sources à ouvrir.
 - **Un événement = une fiche** : un match cherché sous vingt noms et en dix langues n'apparaît qu'une fois.
 - **Calendrier** : toucher la date pour ouvrir n'importe quel journal passé.
+- **Alerte** : un message prévient quand le robot n'a pas pu préparer un journal, par exemple quand le crédit Claude est épuisé.
 - Les journaux déjà reçus se lisent sans réseau. Une photo demande Internet la première fois qu'elle s'affiche.
 
 Les fiches sont écrites par une intelligence artificielle à partir des articles cités. Une erreur reste possible.

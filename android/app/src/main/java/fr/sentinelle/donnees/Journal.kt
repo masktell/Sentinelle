@@ -11,9 +11,26 @@ const val VERSION_LUE = 1
 val FORMAT = Json { ignoreUnknownKeys = true }
 
 @Serializable
-data class Index(val version: Int, val jours: List<Entree>) {
+data class Index(val version: Int, val jours: List<Entree>, val alerte: Alerte? = null) {
     @Serializable
     data class Entree(val jour: String, val fichier: String)
+}
+
+/** Le robot n'a pas pu préparer un journal. `jours` : ceux qui attendent. */
+@Serializable
+data class Alerte(val raison: String, val jours: List<String> = emptyList()) {
+    fun texte(): String {
+        val suite = when (jours.size) {
+            0 -> "Le robot réessaiera à son prochain passage."
+            1 -> "Le journal manquant sera préparé au prochain passage du robot."
+            else -> "Les ${jours.size} journaux manquants seront préparés aux prochains passages du robot."
+        }
+        return when (raison) {
+            "credit" -> "Crédit Claude épuisé : rechargez-le. $suite"
+            "plafond" -> "Le plafond de dépenses du mois est atteint. $suite"
+            else -> "Le robot n’a pas pu préparer le dernier journal. $suite"
+        }
+    }
 }
 
 /** Les fiches d'une journée. `france` et `monde` donnent leur classement : des places dans `fiches`. */
