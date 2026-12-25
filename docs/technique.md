@@ -48,7 +48,9 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 ## Lancer le robot
 
-Onglet Actions, « Préparateur », « Run workflow », depuis `main` :
+Chaque nuit à 3 h 07, heure de Paris, GitHub lance le mode `normal`, qui prépare le journal de la veille. GitHub peut prendre du retard.
+
+Pour un lancement à la main : onglet Actions, « Préparateur », « Run workflow », depuis `main` :
 
 | Mode | Ce qu'il fait | Dépense |
 |---|---|---|

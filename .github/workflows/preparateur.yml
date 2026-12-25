@@ -1,6 +1,10 @@
 name: Préparateur
 
 on:
+  # Quelques minutes après l'heure pile : GitHub retarde ou abandonne des lancements aux heures pleines.
+  schedule:
+    - cron: "7 3 * * *"
+      timezone: "Europe/Paris"
   workflow_dispatch:
     inputs:
       mode:
