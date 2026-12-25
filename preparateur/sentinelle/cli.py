@@ -12,6 +12,7 @@ from pathlib import Path
 import anthropic
 
 from .articles import Presse
+from .attente import Attente
 from .edition import en_json, fichier_index, fichier_jour, preparer
 from .etat import charger, enregistrer
 from .ia import MODELE, TARIFS, Compteur, ErreurIA, IaClaude, PlafondAtteint
@@ -20,6 +21,7 @@ from .tendances import PARIS, ErreurTendances, collecter, reunir
 from .youtube import YouTube
 
 RACINE = Path(__file__).resolve().parents[2]
+TEMPS_MAX = 25 * 60  # secondes ; passé ce délai, aucun autre journal n'est commencé
 MODES = ("essai-pcloud", "essai-tendances", "essai-youtube", "normal")
 
 journal = logging.getLogger(__name__)
@@ -68,38 +70,80 @@ def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE, reche
         journal.info("Fichier %s déposé sur pCloud.", nom)
         return
 
-    chemin = racine / "donnees" / "etat.json"
+    preparer_journaux(depot, modele, refaire, racine / "donnees", maintenant)
+
+
+def preparer_journaux(depot: DepotPcloud, modele: str, refaire: bool, donnees: Path, maintenant: datetime) -> None:
+    """Le journal de la veille, puis ceux des jours ratés, du plus récent au plus ancien.
+
+    Les recherches de la veille sont mises à l'abri avant toute demande à l'IA. Un jour raté reste en attente.
+    """
+    debut = time.monotonic()
+    chemin, attente = donnees / "etat.json", Attente(donnees / "attente")
     etat = charger(chemin)
-    jour = jour_couvert(maintenant)
-    if jour.isoformat() in etat.jours and not refaire:
-        journal.info("Le journal du %s est déjà déposé.", jour)
-        return
-    mois = f"{maintenant:%Y-%m}"
-    avant = etat.depenses.get(mois, 0.0)
+    veille = jour_couvert(maintenant)
+    erreur: Exception | None = None
+    if veille.isoformat() in etat.jours and not refaire:
+        journal.info("Le journal du %s est déjà déposé.", veille)
+    elif veille not in attente.jours():
+        try:
+            attente.garder(veille, collecter(veille, time.sleep))
+        except ErreurTendances as e:
+            journal.error("Recherches du %s impossibles à relever : %s", veille, e)
+            erreur = e
+    jours = attente.jours()
+    if jours:
+        mois = f"{maintenant:%Y-%m}"
+        avant = etat.depenses.get(mois, 0.0)
 
-    def noter(total: float) -> None:
-        etat.depenses[mois] = round(total, 6)
-        enregistrer(etat, chemin)
+        def noter(total: float) -> None:
+            etat.depenses[mois] = round(total, 6)
+            enregistrer(etat, chemin)
 
-    cle_youtube = os.environ.get("YOUTUBE_CLE", "").strip()
-    if not cle_youtube:
-        journal.warning("Le secret YOUTUBE_CLE manque : aucune vidéo ne sera proposée.")
-    ia = IaClaude(anthropic.Anthropic(api_key=_secret("ANTHROPIC_API_KEY")), Compteur(avant, noter), modele)
-    try:
-        tendances = collecter(jour, time.sleep)
-        edition = preparer(ia, Presse(), reunir(tendances), jour, maintenant, YouTube(cle_youtube))
-        if not edition.choisis():
-            raise ErreurTendances("Aucune fiche n'a pu être écrite.")
-        nom, contenu = fichier_jour(edition, jour, len(tendances), maintenant)
-        depot.deposer(nom, contenu)
-        jours = etat.jours | {jour.isoformat(): nom}
-        depot.deposer(*fichier_index(jours, datetime.now(timezone.utc)))
-        etat.jours = jours
-        enregistrer(etat, chemin)
-        journal.info("Journal du %s déposé : %d fiches France, %d Monde.", jour, len(edition.france()), len(edition.monde()))
-    finally:
-        total = etat.depenses.get(mois, 0.0)
-        journal.info("Bilan : %.4f $ pour cette exécution, %.4f $ ce mois-ci.", total - avant, total)
+        cle_youtube = os.environ.get("YOUTUBE_CLE", "").strip()
+        if not cle_youtube:
+            journal.warning("Le secret YOUTUBE_CLE manque : aucune vidéo ne sera proposée.")
+        ia = IaClaude(anthropic.Anthropic(api_key=_secret("ANTHROPIC_API_KEY")), Compteur(avant, noter), modele)
+        presse, youtube = Presse(), YouTube(cle_youtube)
+        try:
+            for jour in jours:
+                if time.monotonic() - debut > TEMPS_MAX:
+                    journal.warning("Temps écoulé : les jours restants seront faits au prochain passage.")
+                    break
+                try:
+                    nom, contenu = _journal(ia, presse, youtube, jour, attente.lire(jour), maintenant)
+                except (ErreurIA, ErreurTendances) as e:  # propre à ce jour : les autres peuvent réussir
+                    journal.error("Journal du %s impossible : %s", jour, e)
+                    erreur = e
+                    continue
+                depot.deposer(nom, contenu)
+                faits = etat.jours | {jour.isoformat(): nom}
+                depot.deposer(*fichier_index(faits, datetime.now(timezone.utc)))
+                etat.jours = faits
+                enregistrer(etat, chemin)
+                attente.retirer(jour)
+                journal.info("Journal du %s déposé.", jour)
+        finally:
+            total = etat.depenses.get(mois, 0.0)
+            journal.info("Bilan : %.4f $ pour cette exécution, %.4f $ ce mois-ci.", total - avant, total)
+            if restants := attente.jours():
+                journal.warning("Journaux en attente, à faire au prochain passage : %s.", ", ".join(map(str, restants)))
+    if erreur is not None:
+        raise erreur
+
+
+def _journal(ia: IaClaude, presse: Presse, youtube: YouTube, jour: date, tendances: dict, maintenant: datetime) -> tuple[str, bytes]:
+    """(nom, contenu) du journal d'un jour, écrit comme si l'on était au plus tard à la fin du lendemain."""
+    lendemain = datetime.combine(jour + timedelta(days=2), datetime.min.time(), PARIS)
+    edition = preparer(ia, presse, reunir(tendances), jour, min(maintenant, lendemain), youtube)
+    if not edition.choisis():
+        raise ErreurTendances("Aucune fiche n'a pu être écrite.")
+    journal.info("Journal du %s : %d fiches France, %d Monde.", jour, len(edition.france()), len(edition.monde()))
+    return fichier_jour(edition, jour, len(tendances), maintenant)
+
+
+def credit_epuise(e: Exception) -> bool:
+    return isinstance(e, anthropic.APIStatusError) and (e.status_code == 402 or "credit balance" in str(e).lower())
 
 
 def main() -> int:
@@ -114,7 +158,10 @@ def main() -> int:
     try:
         executer(options.mode, options.modele, options.refaire, recherche=options.recherche)
     except (ErreurConfiguration, ErreurDepot, ErreurTendances, ErreurIA, PlafondAtteint, anthropic.APIError) as e:
-        journal.error("%s : %s", type(e).__name__, e)
+        if credit_epuise(e):
+            journal.error("Le crédit Claude est épuisé. Une fois rechargé, les journaux en attente seront faits au prochain passage.")
+        else:
+            journal.error("%s : %s", type(e).__name__, e)
         return 1
     return 0
 

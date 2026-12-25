@@ -5,10 +5,12 @@ from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, urlsplit
 
+import anthropic
 import pytest
 
 from sentinelle import articles, cli, edition, ia, redaction, tendances
 from sentinelle.articles import Article, Presse
+from sentinelle.attente import Attente
 from sentinelle.etat import Etat, charger, enregistrer
 from sentinelle.tendances import Refus, Sujet, Tendance
 from sentinelle.youtube import Video, YouTube
@@ -82,10 +84,13 @@ def test_reunir_ignore_accents_et_majuscules():
     assert s.volumes == {"FR": 100, "BE": 50}
 
 
-def test_a_classer_garde_un_sujet_present_dans_beaucoup_de_pays():
+def test_la_tete_de_chaque_pays_est_reperee_meme_avec_un_petit_volume():
     gros = [Sujet(f"g{i}", {"US": 10_000 + i}) for i in range(30)]
-    partout = Sujet("finale", {f"P{i}": 10 for i in range(20)})
-    assert partout in tendances.a_classer([*gros, partout], 5, 10)
+    petit, francais = Sujet("inondation kinshasa", {"CD": 20}), Sujet("pantin", {"FR": 99_999})
+    choisis = tendances.a_reperer([*gros, petit, francais], 2, 5)
+    assert petit in choisis[:2] and francais not in choisis
+    assert len(choisis) == 5
+    assert tendances.a_classer([*gros, petit, francais]) == [francais]
 
 
 # --- Articles ---
@@ -140,6 +145,11 @@ def test_robots_txt_est_respecte():
     web = FauxWeb({("x", "fr"): flux("https://non.fr/a")}, {"https://non.fr/a": texte_long("a"), "https://non.fr/robots.txt": "User-agent: *\nDisallow: /"})
     assert Presse(web).lire([("x", "fr")], MAINTENANT) == []
     assert "https://non.fr/a" not in web.demandes
+
+
+def test_un_journal_rattrape_ne_lit_pas_les_articles_parus_apres():
+    web = FauxWeb({("x", "fr"): flux("https://a.fr/a", date_="Mon, 28 Dec 2026 20:00:00 GMT")}, {"https://a.fr/a": texte_long("a")})
+    assert Presse(web).lire([("x", "fr")], MAINTENANT) == []
 
 
 def test_vieux_articles_et_adresses_locales_ignores():
@@ -235,10 +245,16 @@ def test_youtube_s_arrete_au_premier_refus_mais_pas_apres_une_panne():
 class FausseIa:
     """Répond selon la demande ; `fiches` : nom de l'événement -> fiche ou liste de fiches successives."""
 
-    def __init__(self, groupes=None, fiches=None, doublons=()):
+    def __init__(self, groupes=None, fiches=None, doublons=(), majeurs=(), possibles=()):
         self.groupes, self.fiches, self.doublons, self.ecrites = groupes, fiches or {}, list(doublons), []
+        self.majeurs, self.possibles = majeurs, possibles
 
     def demander(self, systeme, message, schema):
+        if schema is redaction.SCHEMA_REPERES:
+            if self.majeurs is None:
+                raise ia.ErreurIA("panne")
+            noms = {ligne.split(" | ")[1]: int(ligne.split(" | ")[0]) for ligne in message.splitlines()}
+            return {"majeurs": [n for nom, n in noms.items() if nom in self.majeurs], "possibles": [n for nom, n in noms.items() if nom in self.possibles]}
         if schema is redaction.SCHEMA_GROUPES:
             return self.groupes or {"evenements": [], "pratiques": []}
         if schema is redaction.SCHEMA_DOUBLONS:
@@ -250,7 +266,7 @@ class FausseIa:
 
 def fiche(titre, **autres):
     return {
-        "actualite": True, "raison": "", "categorie": "sport", "titre": titre, "en_bref": "b", "pourquoi": "p",
+        "actualite": True, "raison": "", "categorie": "sport", "titre": titre, "importance": 2, "en_bref": "b", "pourquoi": "p",
         "article": ["a", "b", "c"], "sources_utilisees": [1], "video": 0,
     } | autres
 
@@ -292,7 +308,7 @@ def test_les_petites_formulations_rejoignent_leur_evenement():
 
 def test_une_expression_commune_a_beaucoup_de_pays_est_soumise():
     formes = [Sujet(f"clint eastwood x{i}", {f"P{i}": 1 + i}) for i in range(8)]
-    choisis = tendances.a_classer([Sujet("gros", {"US": 999}), *formes], 1, 2)
+    choisis = tendances.a_reperer([Sujet("gros", {"US": 999}), *formes], 0, 1)
     assert [s for s in choisis if s in formes] == [formes[-1]]
 
 
@@ -314,17 +330,37 @@ def test_deux_fiches_sur_la_meme_histoire_n_en_font_qu_une():
     assert e.france()[0].france == 1998
 
 
-def test_le_monde_demande_trois_pays():
-    sujets = [Sujet("local", {"US": 9000}), Sujet("mondial", {"US": 10, "IN": 10, "BR": 10})]
-    e = edition.preparer(FausseIa(), FaussePresse(), sujets, JOUR, MAINTENANT)
-    assert [x.nom for x in e.monde()] == ["mondial"]
-    assert e.france() == []
+def monde(client, *sujets):
+    e = edition.preparer(client, FaussePresse(), list(sujets), JOUR, MAINTENANT)
+    return [x.nom for x in e.monde()], [x.nom for x in e.france()]
 
 
-def test_un_sujet_suivi_partout_passe_devant_un_gros_sujet_de_peu_de_pays():
-    sujets = [Sujet("concentré", {"DE": 200, "AT": 1, "CH": 1}), Sujet("partout", {f"P{i}": 5 for i in range(20)})]
-    e = edition.preparer(FausseIa(), FaussePresse(), sujets, JOUR, MAINTENANT)
-    assert [x.nom for x in e.monde()] == ["partout", "concentré"]
+def test_le_monde_ne_garde_que_les_faits_importants_meme_d_un_seul_pays():
+    client = FausseIa(fiches={"match": fiche("m", importance=1)}, majeurs=["inondation"], possibles=["match"])
+    sujets = Sujet("inondation", {"CD": 20}), Sujet("match", {"TR": 900, "DE": 90, "GR": 9}), Sujet("série", {"US": 9000, "GB": 50})
+    assert monde(client, *sujets) == (["inondation"], [])
+    assert "série" not in client.ecrites
+
+
+def test_un_sujet_de_la_liste_france_n_est_pas_repris_dans_le_monde():
+    client = FausseIa(majeurs=["trêve", "séisme"])
+    assert monde(client, Sujet("trêve", {"FR": 50, "UA": 500}), Sujet("séisme", {"PE": 5})) == (["séisme"], ["trêve"])
+
+
+def test_le_monde_est_classe_par_importance_puis_pays_puis_recherches():
+    client = FausseIa(fiches={"a": fiche("a", importance=3)}, possibles="abcd")
+    sujets = Sujet("d", {"US": 10}), Sujet("c", {"US": 900}), Sujet("b", {"PE": 1, "CL": 1}), Sujet("a", {"CD": 1})
+    assert monde(client, *sujets)[0] == ["a", "b", "c", "d"]
+
+
+def test_une_panne_du_reperage_laisse_la_liste_france():
+    assert monde(FausseIa(majeurs=None), Sujet("x", {"FR": 5}), Sujet("y", {"US": 5})) == ([], ["x"])
+
+
+def test_le_reperage_se_fait_par_lots():
+    sujets = [Sujet(f"s{i}", {"US": 1}) for i in range(redaction.LOT + 5)]
+    reperes = redaction.reperer(FausseIa(majeurs=[f"s{redaction.LOT + 1}"], possibles=["s0"]), sujets, JOUR)
+    assert [s.nom for s in reperes] == [f"s{redaction.LOT + 1}", "s0"]
 
 
 def test_fiche_incomplete_refaite_une_fois_puis_abandonnee():
@@ -351,14 +387,14 @@ def test_photo_et_video_accompagnent_la_fiche():
 
 
 def test_fichiers_pour_l_application():
-    sujets = [Sujet("commun", {"FR": 50, "US": 10, "BR": 10}), Sujet("français", {"FR": 80})]
-    e = edition.preparer(FausseIa(), FaussePresse(), sujets, JOUR, MAINTENANT)
+    sujets = [Sujet("commun", {"FR": 50, "US": 10, "BR": 10}), Sujet("français", {"FR": 80}), Sujet("étranger", {"BR": 9})]
+    e = edition.preparer(FausseIa(possibles=["commun", "étranger"]), FaussePresse(), sujets, JOUR, MAINTENANT)
     nom, contenu = edition.fichier_jour(e, JOUR, 70, MAINTENANT)
     lu = json.loads(contenu)
     assert nom.startswith("2026-12-23_journal-")
     assert [lu["fiches"][i]["titre"] for i in lu["france"]] == ["français", "commun"]
-    assert [lu["fiches"][i]["titre"] for i in lu["monde"]] == ["commun"]
-    assert len(lu["fiches"]) == 2
+    assert [lu["fiches"][i]["titre"] for i in lu["monde"]] == ["étranger"]
+    assert len(lu["fiches"]) == 3
     nom, contenu = edition.fichier_index({"2026-12-22": "a", "2026-12-23": "b"}, MAINTENANT)
     assert nom == "index-20261224T020000Z.json"
     assert [j["jour"] for j in json.loads(contenu)["jours"]] == ["2026-12-23", "2026-12-22"]
@@ -434,3 +470,92 @@ def test_secret_absent_arrete_tout(monkeypatch, tmp_path):
     monkeypatch.delenv("PCLOUD_LIEN_DEPOT", raising=False)
     with pytest.raises(cli.ErreurConfiguration):
         cli.executer("normal", ia.MODELE, False, tmp_path)
+
+
+# --- Jours ratés ---
+
+
+def refus_ia(statut, message):
+    reponse = SimpleNamespace(status_code=statut, request=None, headers={})
+    return anthropic.APIStatusError(message, response=reponse, body=None)
+
+
+SANS_CREDIT = refus_ia(400, "Your credit balance is too low to access the Anthropic API.")
+
+
+@pytest.fixture
+def robot(monkeypatch, tmp_path):
+    """Lance le mode normal un jour donné ; `panne` est l'erreur levée par l'IA pour les jours de `rates`."""
+    deposes, collectes = [], []
+
+    class FauxDepot:
+        def __init__(self, _):
+            pass
+
+        def deposer(self, nom, contenu):
+            deposes.append((nom, json.loads(contenu)))
+
+    def collecter(jour, _):
+        collectes.append(jour)
+        return {"FR": [Tendance("FR", f"sujet du {jour}", 10, ("lié",))]}
+
+    def lancer(jour_du_mois, panne=None, rates=None):
+        def preparer(ia_, presse, sujets, jour, maintenant, youtube):
+            if panne and (rates is None or jour.day in rates):
+                raise panne
+            assert [s.nom for s in sujets] == [f"sujet du {jour}"]
+            return edition.preparer(FausseIa(), FaussePresse(), sujets, jour, maintenant)
+
+        deposes.clear()
+        monkeypatch.setattr(cli, "preparer", preparer)
+        cli.preparer_journaux(FauxDepot(""), ia.MODELE, False, tmp_path, datetime(2026, 12, jour_du_mois, 3, tzinfo=timezone.utc))
+        return [nom[:10] for nom, _ in deposes if not nom.startswith("index")]
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(cli, "collecter", collecter)
+    return SimpleNamespace(lancer=lancer, deposes=deposes, collectes=collectes, attente=Attente(tmp_path / "attente"))
+
+
+def test_les_jours_sans_credit_sont_tous_faits_apres_la_recharge(robot):
+    for jour in (25, 26, 27):
+        with pytest.raises(anthropic.APIStatusError):
+            robot.lancer(jour, SANS_CREDIT)
+    assert [j.day for j in robot.attente.jours()] == [26, 25, 24]
+    assert robot.lancer(28) == ["2026-12-27", "2026-12-26", "2026-12-25", "2026-12-24"]
+    assert [j["jour"][-2:] for j in robot.deposes[-1][1]["jours"]] == ["27", "26", "25", "24"]
+    assert robot.attente.jours() == [] and len(robot.collectes) == 4
+    assert robot.lancer(28) == []
+
+
+def test_un_jour_impossible_n_empeche_pas_les_autres(robot):
+    with pytest.raises(anthropic.APIStatusError):
+        robot.lancer(25, SANS_CREDIT)
+    with pytest.raises(ia.ErreurIA):
+        robot.lancer(26, ia.ErreurIA("illisible"), rates={25})
+    assert [n[:10] for n, _ in robot.deposes][:1] == ["2026-12-24"]
+    assert [j.day for j in robot.attente.jours()] == [25]
+
+
+def test_les_jours_rates_sont_faits_meme_si_google_ne_repond_plus(robot, monkeypatch):
+    with pytest.raises(anthropic.APIStatusError):
+        robot.lancer(25, SANS_CREDIT)
+
+    def bloque(*_):
+        raise tendances.ErreurTendances("bloqué")
+
+    monkeypatch.setattr(cli, "collecter", bloque)
+    with pytest.raises(tendances.ErreurTendances):
+        robot.lancer(26)
+    assert [n[:10] for n, _ in robot.deposes][:1] == ["2026-12-24"]
+
+
+def test_sans_temps_les_jours_restants_attendent(robot, monkeypatch):
+    with pytest.raises(anthropic.APIStatusError):
+        robot.lancer(25, SANS_CREDIT)
+    monkeypatch.setattr(cli, "TEMPS_MAX", -1)
+    assert robot.lancer(26) == []
+    assert [j.day for j in robot.attente.jours()] == [25, 24]
+
+
+def test_le_credit_epuise_est_reconnu():
+    assert cli.credit_epuise(SANS_CREDIT) and not cli.credit_epuise(refus_ia(500, "panne")) and not cli.credit_epuise(ValueError())

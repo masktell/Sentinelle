@@ -5,6 +5,7 @@
 - `preparateur/` : le robot, en Python, lancé par GitHub Actions ;
 - `android/` : l'application, en Kotlin et Compose ;
 - `donnees/etat.json` : les dépenses du mois et la liste des journaux déposés ;
+- `donnees/attente/` : les recherches des jours dont le journal reste à faire ;
 - `outils/compiler.sh` : teste et compile l'application ;
 - `outils/publier-apk.sh` : publie la version sur GitHub.
 
@@ -15,6 +16,9 @@ Le dépôt ne contient ni clé, ni lien pCloud.
 ```
 Google Trends (page publique de chaque pays, tendances nées la veille)
    |  tendances.py : une page toutes les 4 secondes, volumes de recherche
+   |  attente.py : recherches gardées jusqu'au dépôt du journal
+   v
+Repérage des faits importants à l'étranger (redaction.py, Claude)
    v
 Regroupement par événement (redaction.py, Claude)
    |  toutes langues réunies, volumes additionnés, recherches pratiques écartées
@@ -30,9 +34,13 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 ## Les règles
 
-**Classement.** France : volume de recherches en France. Monde : volume total multiplié par le nombre de pays, pour les événements cherchés dans au moins 3 pays. Un événement présent dans les deux listes n'a qu'une fiche.
+**Classement.** France : volume de recherches en France. Monde : les faits importants cherchés dans d'autres pays et absents de la liste France, classés par importance, puis par nombre de pays, puis par volume. Il y en a dix au plus, parfois moins.
 
-**Regroupement.** L'IA reçoit environ 250 recherches : les plus fréquentes en France, les plus fréquentes dans le monde, celles présentes dans le plus de pays, et les expressions communes à beaucoup de pays. Pour chaque événement, elle donne des mots-clés ; le robot y rattache ensuite les formulations trop rares pour lui avoir été soumises. Après la rédaction, une seconde vérification réunit les fiches qui racontent la même histoire.
+**Repérage.** L'IA lit les 10 recherches les plus fréquentes de chaque pays, les 150 plus gros volumes du monde et les expressions communes à beaucoup de pays. Elle garde celles qui peuvent cacher un fait important, même dans un seul pays.
+
+**Importance.** Après lecture des articles, chaque fiche reçoit une note : 3 pour un fait majeur (guerre, catastrophe, attentat, changement de pouvoir), 2 pour un fait important, 1 pour un sujet secondaire (match ordinaire, célébrité, sortie de film). « Monde » ne garde que les notes 2 et 3. Un fait grave que personne n'a cherché sur Google reste absent.
+
+**Regroupement.** L'IA reçoit 200 recherches environ : les 90 plus fréquentes en France et celles du repérage, 120 au plus. Pour chaque événement, elle donne des mots-clés ; le robot y rattache ensuite les formulations trop rares pour lui avoir été soumises. Après la rédaction, une seconde vérification réunit les fiches qui racontent la même histoire.
 
 **Tri.** Seules les recherches de service sont écartées d'office (météo courante, horaires, loterie, programme télé). Pour le reste, la presse tranche : un sujet n'est écarté que si aucun article n'explique l'intérêt du jour. Chaque sujet écarté est noté avec sa raison dans le fichier du journal (`ecartes`) ; l'application ne l'affiche pas.
 
@@ -60,6 +68,8 @@ Pour un lancement à la main : onglet Actions, « Préparateur », « Run workfl
 | `normal` | prépare et dépose le journal | oui |
 
 Un journal déjà déposé n'est pas refait, sauf si « refaire » est coché. Le journal est toujours celui de la veille, de minuit à minuit, heure de Paris.
+
+**Jours ratés.** Google n'affiche que les deux derniers jours. Les recherches de la veille sont donc enregistrées dans `donnees/attente/` avant toute demande à l'IA. Si le journal échoue (crédit Claude épuisé, plafond du mois atteint, panne), ce fichier reste, et le passage suivant fait la veille puis tous les jours en attente, du plus récent au plus ancien. Au bout de 25 minutes, aucun autre journal n'est commencé : le reste attend le passage d'après. Un journal rattrapé longtemps après trouve moins d'articles de presse. L'exécution est marquée en échec, et GitHub peut prévenir par courriel.
 
 ## Publier une version de l'application
 

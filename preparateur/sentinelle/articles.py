@@ -25,6 +25,7 @@ LIENS_MAX = 40  # liens essayés au plus pour un sujet
 LONGUEUR_MIN = 700  # caractères ; en dessous, c'est un chapeau ou un article réservé aux abonnés
 LONGUEUR_MAX = 6000  # caractères gardés par article
 AGE_MAX = timedelta(days=3)
+AVANCE_MAX = timedelta(hours=1)  # un journal rattrapé ne lit pas les articles parus bien après
 DELAI = 12  # secondes
 TAILLE_MAX = 3_000_000  # octets
 IMAGE_MIN = 10_000  # octets ; en dessous, c'est une vignette ou un logo
@@ -185,7 +186,7 @@ def _adresse_directe(lien: str) -> str:
 
 def _recent(date: str | None, maintenant: datetime) -> bool:
     try:
-        return maintenant - parsedate_to_datetime(date or "") <= AGE_MAX
+        return -AVANCE_MAX <= maintenant - parsedate_to_datetime(date or "") <= AGE_MAX
     except (ValueError, TypeError):
         return False
 

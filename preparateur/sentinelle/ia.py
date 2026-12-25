@@ -15,7 +15,7 @@ TARIFS = {  # dollars par million de tokens (entrée, sortie)
 }
 MODELE = "claude-haiku-5-5"
 PLAFOND = 5.00  # dollars par mois civil
-MAX_TOKENS = 40_000  # le regroupement de 200 recherches en demande parfois plus de 20 000
+MAX_TOKENS = 80_000  # le regroupement de 200 recherches en demande parfois plus de 40 000
 EFFORT = "low"
 ESSAIS = 2
 

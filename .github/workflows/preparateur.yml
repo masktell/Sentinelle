@@ -86,7 +86,7 @@ jobs:
           BRANCHE: ${{ github.ref_name }}
         run: |
           [ -f donnees/etat.json ] || { echo "Aucun état à enregistrer."; exit 0; }
-          git add -- donnees/etat.json
+          git add -A -- donnees
           if git diff --cached --quiet; then echo "L'état n'a pas changé."; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

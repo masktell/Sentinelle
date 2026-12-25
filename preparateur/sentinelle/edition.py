@@ -10,13 +10,13 @@ from datetime import date, datetime, timezone
 
 from .articles import Presse
 from .ia import ErreurIA, Ia
-from .redaction import Evenement, doublons, ecrire, regrouper
-from .tendances import Sujet, a_classer
+from .redaction import Evenement, doublons, ecrire, regrouper, reperer
+from .tendances import FRANCE, Sujet, a_classer, a_reperer
 from .youtube import YouTube
 
 VERSION = 1
 FICHES = 10  # par liste
-PAYS_MONDE = 3  # un sujet « monde » ressort dans au moins trois pays
+IMPORTANCE_MONDE = 2  # note minimale d'un sujet « monde »
 TOURS = 6  # une fiche écartée est remplacée au tour suivant
 PARALLELE = 4
 
@@ -33,9 +33,10 @@ class Edition:
         return sorted((e for e in self.evenements if e.france), key=lambda e: -e.france)[:FICHES]
 
     def monde(self) -> list[Evenement]:
-        """Volume multiplié par le nombre de pays : un sujet suivi partout passe devant un sujet énorme dans un seul."""
-        retenus = (e for e in self.evenements if len(e.volumes) >= PAYS_MONDE)
-        return sorted(retenus, key=lambda e: -e.total * len(e.volumes))[:FICHES]
+        """Faits importants cherchés à l'étranger et absents de la liste France ; parfois moins de dix."""
+        deja = {id(e) for e in self.france()}
+        retenus = (e for e in self.evenements if e.importance >= IMPORTANCE_MONDE and e.volumes.keys() != {FRANCE} and id(e) not in deja)
+        return sorted(retenus, key=lambda e: (-e.importance, -len(e.volumes), -e.total))[:FICHES]
 
     def choisis(self) -> list[Evenement]:
         return list({id(e): e for e in self.france() + self.monde()}.values())
@@ -48,7 +49,9 @@ class Edition:
 
 
 def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: datetime, youtube: YouTube | None = None) -> Edition:
-    sujets = a_classer(tous)
+    france = a_classer(tous)
+    deja = {id(s) for s in france}
+    sujets = france + [s for s in reperer(ia, a_reperer(tous), jour) if id(s) not in deja]
     soumis = {id(s) for s in sujets}
     evenements, ecartes = regrouper(ia, sujets, jour, [s for s in tous if id(s) not in soumis])
     edition = Edition(evenements, ecartes)
@@ -63,6 +66,7 @@ def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: 
             if isinstance(resultat, str):
                 edition.ecarter(e, resultat)
             else:
+                e.importance = resultat.pop("importance")
                 edition.fiches[id(e)] = resultat
         _fusionner(ia, edition)
     for e in [e for e in edition.choisis() if id(e) not in edition.fiches]:
@@ -89,11 +93,11 @@ def _fiche(ia: Ia, presse: Presse, youtube: YouTube | None, e: Evenement, jour: 
     video = videos[fiche["video"] - 1] if 1 <= fiche["video"] <= len(videos) else None
     photo = presse.photo(utiles) or (video and {"url": video.vignette, "site": "YouTube"})
     journal.info(
-        "Écrite : %s (%d article(s) lu(s), %d utile(s), %s, %s).", fiche["titre"], len(articles), len(utiles),
+        "Écrite : %s (importance %d, %d article(s) lu(s), %d utile(s), %s, %s).", fiche["titre"], fiche["importance"], len(articles), len(utiles),
         "photo" if photo else "sans photo", f"vidéo de {video.duree} s « {video.titre} »" if video else f"aucune des {len(videos)} vidéo(s)",
     )
     return {
-        "categorie": fiche["categorie"], "titre": fiche["titre"].strip(), "en_bref": fiche["en_bref"].strip(),
+        "importance": fiche["importance"], "categorie": fiche["categorie"], "titre": fiche["titre"].strip(), "en_bref": fiche["en_bref"].strip(),
         "pourquoi": fiche["pourquoi"].strip(), "article": [p.strip() for p in fiche["article"] if p.strip()],
         "sources": [{"site": a.site, "titre": a.titre, "url": a.url} for a in utiles],
         "image": photo,
