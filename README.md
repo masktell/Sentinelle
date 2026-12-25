@@ -7,9 +7,10 @@ Un robot relève les recherches Google les plus fréquentes de la veille, lit la
 ## Dans l'application
 
 - **France** : les 10 sujets les plus cherchés en France.
-- **Monde** : les 10 sujets les plus cherchés dans l'ensemble des pays couverts par Google Trends.
+- **Monde** : jusqu'à 10 faits importants dans les autres pays, absents de la liste France.
 - **Une fiche** : une photo, le fait en bref, pourquoi on en parle, un article de deux minutes, parfois une vidéo d'une minute au plus à regarder sur place, et les sources à ouvrir.
 - **Un événement = une fiche** : un match cherché sous vingt noms et en dix langues n'apparaît qu'une fois.
+- **Calendrier** : toucher la date pour ouvrir n'importe quel journal passé.
 - Les journaux déjà reçus se lisent sans réseau. Une photo demande Internet la première fois qu'elle s'affiche.
 
 Les fiches sont écrites par une intelligence artificielle à partir des articles cités. Une erreur reste possible.

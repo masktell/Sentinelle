@@ -7,10 +7,12 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -36,6 +38,7 @@ import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.donnees.Video
 import fr.sentinelle.ui.Application
 import fr.sentinelle.ui.BandeauVersion
+import fr.sentinelle.ui.Calendrier
 import fr.sentinelle.ui.EcranFiche
 import fr.sentinelle.ui.JournalViewModel
 import fr.sentinelle.ui.Reglages
@@ -160,6 +163,59 @@ class EcransTest {
         ecran.onNodeWithText(fiche.titre).assertIsDisplayed()
         ecran.onNodeWithText("Photo :", substring = true).assertDoesNotExist()
         capturer("6-sans-photo")
+    }
+
+    /** Un dossier où chaque journal porte le titre « Journal du … ». */
+    private fun dossier(vararg jours: String): FauxDossier {
+        val noms = jours.map { "${it}_journal-aaaaaaaaaaaa.json" }
+        val index = noms.joinToString { """{"jour":"${it.take(10)}","fichier":"$it"}""" }
+        return FauxDossier(mapOf("index-20270101T020000Z.json" to """{"version":1,"jours":[$index]}""") + noms.associateWith { journal(it.take(10), "Journal du ${it.take(10)}") })
+    }
+
+    @Test
+    fun `le calendrier ouvre un journal d'un autre mois`() {
+        reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
+        ouvrir(dossier("2026-12-23", "2026-12-24", "2027-02-02"))
+        ecran.onNodeWithText("Journal du 2027-02-02").assertIsDisplayed()
+        ecran.onNodeWithContentDescription("Mardi 2 février").performClick()
+        ecran.onNodeWithText("Février 2027").assertIsDisplayed()
+        ecran.onNodeWithContentDescription("Mois suivant").assertIsNotEnabled()
+        ecran.onNodeWithContentDescription("Mois précédent").performClick()
+        ecran.onNodeWithContentDescription("Mois précédent").performClick()
+        ecran.onNodeWithText("Décembre 2026").assertIsDisplayed()
+        ecran.onNodeWithContentDescription("Mois précédent").assertIsNotEnabled()
+        ecran.onNodeWithContentDescription("Vendredi 25 décembre").assertIsNotEnabled()
+        ecran.onNodeWithContentDescription("Mercredi 23 décembre").performClick()
+        ecran.onNodeWithText("Décembre 2026").assertDoesNotExist()
+        ecran.onNodeWithText("Journal du 2026-12-23").assertIsDisplayed()
+        ecran.onNodeWithContentDescription("Jour suivant").performClick()
+        ecran.onNodeWithText("Journal du 2026-12-24").assertIsDisplayed()
+    }
+
+    @Test
+    fun `le calendrier se lit d'un coup d'oeil`() {
+        ecran.setContent { ThemeSentinelle { Calendrier(listOf("2026-12-25", "2026-12-24", "2026-12-23"), "2026-12-24", {}) {} } }
+        ecran.onNodeWithText("Décembre 2026").assertIsDisplayed()
+        System.getenv("CAPTURES")?.let { sortie ->
+            File(sortie, "8-calendrier.png").outputStream().use {
+                ecran.onNode(isDialog()).captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+    }
+
+    @Test
+    fun `un journal qui arrive ne remplace pas la fiche en cours de lecture`() {
+        reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
+        var source = dossier("2026-12-23")
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
+        ecran.setContent { ThemeSentinelle { Application(modele) } }
+        ecran.onNodeWithText("Journal du 2026-12-23").performClick()
+        source = dossier("2026-12-23", "2026-12-24")
+        ecran.runOnIdle { modele.actualiser() }
+        ecran.onNodeWithText("Pourquoi on en parle").assertExists()
+        ecran.onNodeWithText("Journal du 2026-12-23").assertExists()
+        ecran.onNodeWithContentDescription("Retour").performClick()
+        ecran.onNodeWithText("Journal du 2026-12-24").assertIsDisplayed()
     }
 
     @Test

@@ -5,8 +5,11 @@ import fr.sentinelle.donnees.ErreurPcloud
 import fr.sentinelle.donnees.Kiosque
 import fr.sentinelle.donnees.Raison
 import fr.sentinelle.donnees.Rubrique
+import fr.sentinelle.donnees.lieux
 import java.io.File
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -36,7 +39,7 @@ class KiosqueTest {
     fun `le dernier index fait foi, et rien n'est telecharge deux fois`() {
         val premier = FauxDossier(mapOf("index-20261224T020000Z.json" to index(a, b), a to journal("2026-12-23"), b to journal("2026-12-24")))
         assertEquals(2, kiosque.actualiser(premier))
-        assertEquals(listOf("2026-12-24", "2026-12-23"), kiosque.lire().map { it.jour })
+        assertEquals(listOf("2026-12-24", "2026-12-23"), kiosque.jours())
 
         val second = FauxDossier(mapOf(
             "index-20261224T090000Z.json" to index(a, c), "index-20261224T020000Z.json" to index(a, b),
@@ -44,7 +47,7 @@ class KiosqueTest {
         ))
         assertEquals(1, kiosque.actualiser(second))
         assertEquals(listOf("index-20261224T090000Z.json", c), second.lus)
-        assertEquals(listOf("Refait", "Titre"), kiosque.lire().map { it.fiches[0].titre })
+        assertEquals(listOf("Refait", "Titre"), kiosque.jours().map { kiosque.ouvrir(it)!!.fiches[0].titre })
     }
 
     @Test
@@ -53,7 +56,7 @@ class KiosqueTest {
         assertThrows(ErreurPcloud::class.java) {
             kiosque.actualiser(FauxDossier(mapOf("index-20261224T090000Z.json" to index(a, b), a to journal("2026-12-23"), b to "{")))
         }
-        assertEquals(listOf("2026-12-23"), kiosque.lire().map { it.jour })
+        assertEquals(listOf("2026-12-23"), kiosque.jours())
     }
 
     @Test
@@ -65,8 +68,36 @@ class KiosqueTest {
     @Test
     fun `le classement suit l'ordre donne et ignore une place inconnue`() {
         kiosque.actualiser(FauxDossier(mapOf("index-20261224T020000Z.json" to index(a), a to journal("2026-12-23"))))
-        val lu = kiosque.lire().single()
+        val lu = kiosque.ouvrir("2026-12-23")!!
         assertEquals(listOf("Deux", "Titre"), lu.liste(Rubrique.FRANCE).map { it.titre })
         assertEquals(listOf("Titre"), lu.liste(Rubrique.MONDE).map { it.titre })
+    }
+
+    @Test
+    fun `les journaux de plus de deux mois sont gardes`() {
+        val noms = (0L until 70).map { "${LocalDate.of(2026, 12, 23).plusDays(it)}_journal-aaaaaaaaaaaa.json" }
+        val dossier = FauxDossier(mapOf("index-20270304T020000Z.json" to index(*noms.toTypedArray())) + noms.associateWith { journal(it.take(10)) })
+        assertEquals(70, kiosque.actualiser(dossier))
+        assertEquals(0, kiosque.actualiser(dossier))
+        assertEquals("2026-12-23", kiosque.jours().last())
+        assertEquals("2026-12-23", kiosque.ouvrir("2026-12-23")!!.jour)
+    }
+
+    @Test
+    fun `un journal abime sur le telephone est repris`() {
+        val dossier = FauxDossier(mapOf("index-20261224T020000Z.json" to index(a), a to journal("2026-12-23")))
+        kiosque.actualiser(dossier)
+        File(temporaire.root, "journaux/$a").writeText("{")
+        assertNull(kiosque.ouvrir("2026-12-23"))
+        assertEquals(1, kiosque.actualiser(dossier))
+        assertEquals("2026-12-23", kiosque.ouvrir("2026-12-23")!!.jour)
+    }
+
+    @Test
+    fun `les pays etrangers sont nommes`() {
+        assertEquals("Brésil", lieux(listOf("BR")))
+        assertEquals("Belgique et 1 autre pays", lieux(listOf("FR", "BE")))
+        assertEquals("Brésil et 3 autres pays", lieux(listOf("BR", "PE", "CL", "AR")))
+        assertEquals("", lieux(emptyList()))
     }
 }

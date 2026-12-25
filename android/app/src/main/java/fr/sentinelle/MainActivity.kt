@@ -10,6 +10,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -47,7 +48,7 @@ class MainActivity : ComponentActivity() {
                 }
                 JournalViewModel(Kiosque(File(appli.filesDir, "journaux")), reglages, {
                     FORMAT.decodeFromString(appli.assets.open("exemple.json").bufferedReader().use { it.readText() })
-                })
+                }, memoire = createSavedStateHandle())
             }
         }
     }

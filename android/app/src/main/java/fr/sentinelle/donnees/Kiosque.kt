@@ -6,10 +6,22 @@ import kotlinx.serialization.SerializationException
 
 /** Journaux gardés sur le téléphone, pour lire sans réseau. */
 class Kiosque(private val dossier: File) {
-    /** Les plus récents d'abord. Un fichier abîmé est ignoré, puis repris au prochain téléchargement. */
-    fun lire(): List<Journal> = fichiers().mapNotNull { fichier ->
-        runCatching { FORMAT.decodeFromString<Journal>(fichier.readText()) }.getOrNull()
-    }.filter { it.version == VERSION_LUE }.sortedByDescending { it.jour }
+    /** Les jours qui ont un journal, le plus récent d'abord. */
+    fun jours(): List<String> = fichiers().map { it.name.take(LONGUEUR_JOUR) }.distinct().sortedDescending()
+
+    /** Le journal d'un jour. Un fichier abîmé est effacé, pour être repris au prochain téléchargement. */
+    fun ouvrir(jour: String): Journal? {
+        val fichier = fichiers().filter { it.name.startsWith(jour) }.maxByOrNull { it.lastModified() } ?: return null
+        val journal = try {
+            FORMAT.decodeFromString<Journal>(fichier.readText())
+        } catch (_: SerializationException) {
+            fichier.delete()
+            return null
+        } catch (_: IOException) {
+            return null
+        }
+        return journal.takeIf { it.version == VERSION_LUE }
+    }
 
     /** Télécharge les journaux qui manquent, et enlève ceux qui ont été refaits. Rend le nombre de nouveaux journaux. */
     fun actualiser(source: Dossier): Int {
@@ -18,9 +30,9 @@ class Kiosque(private val dossier: File) {
             ?: throw ErreurPcloud("Le dossier ne contient encore aucun journal.", Raison.DOSSIER_VIDE)
         val index = decoder<Index>(source.telecharger(distants.getValue(nomIndex)))
         if (index.version != VERSION_LUE) throw ErreurPcloud("Ces journaux demandent une version plus récente de l’application.", Raison.SERVICE)
-        val attendus = index.jours.map { it.fichier }.filter { NOM_JOURNAL.matches(it) && it in distants }.take(JOURS_GARDES)
+        val attendus = index.jours.map { it.fichier }.filter { NOM_JOURNAL.matches(it) && it in distants }
         dossier.mkdirs()
-        val presents = fichiers().filter { runCatching { FORMAT.decodeFromString<Journal>(it.readText()) }.isSuccess }.map { it.name }.toSet()
+        val presents = fichiers().map { it.name }.toSet()
         val manquants = attendus.filter { it !in presents }
         for (nom in manquants) {
             val contenu = source.telecharger(distants.getValue(nom))
@@ -44,6 +56,6 @@ class Kiosque(private val dossier: File) {
     }
 
     private companion object {
-        const val JOURS_GARDES = 60
+        const val LONGUEUR_JOUR = 10 // « 2026-12-23 »
     }
 }

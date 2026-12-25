@@ -66,8 +66,9 @@ import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.donnees.Video
 import fr.sentinelle.donnees.dateLongue
+import fr.sentinelle.donnees.lieux
+import fr.sentinelle.donnees.nomPays
 import fr.sentinelle.donnees.volume
-import java.util.Locale
 
 private val FORME = RoundedCornerShape(16.dp)
 private val FORME_VIGNETTE = RoundedCornerShape(12.dp)
@@ -81,11 +82,11 @@ private val CADRAGE = BiasAlignment(0f, -0.4f)
 fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
     val etat by modele.etat.collectAsStateWithLifecycle()
     var rubrique by rememberSaveable { mutableStateOf(Rubrique.FRANCE) }
-    var jour by rememberSaveable { mutableStateOf<String?>(null) }
     var rang by rememberSaveable { mutableIntStateOf(-1) }
     var reglages by rememberSaveable { mutableStateOf(false) }
-    val place = etat.journaux.indexOfFirst { it.jour == jour }.coerceAtLeast(0)
-    val journal = etat.journaux.getOrNull(place)
+    var calendrier by rememberSaveable { mutableStateOf(false) }
+    val journal = etat.journal
+    val place = etat.jours.indexOf(journal?.jour)
     val fiche = journal?.liste(rubrique)?.getOrNull(rang)
 
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -96,19 +97,22 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
                     EcranReglages(modele::changerLien) { reglages = false }
                 }
                 fiche != null -> {
-                    BackHandler { rang = -1 }
-                    EcranFiche(fiche, rubrique) { rang = -1 }
+                    val fermer = { rang = -1; modele.finirFiche() }
+                    BackHandler(onBack = fermer)
+                    EcranFiche(fiche, rubrique, fermer)
                 }
                 else -> EcranListe(
                     etat, journal, rubrique, nouvelleVersion,
                     onRubrique = { rubrique = it },
-                    onAvant = etat.journaux.getOrNull(place + 1)?.let { { jour = it.jour } },
-                    onApres = etat.journaux.getOrNull(place - 1)?.let { { jour = it.jour } },
-                    onFiche = { rang = it }, onActualiser = modele::actualiser, onReglages = { reglages = true },
+                    onAvant = etat.jours.getOrNull(place + 1)?.let { { modele.choisir(it) } },
+                    onApres = etat.jours.getOrNull(place - 1)?.let { { modele.choisir(it) } },
+                    onCalendrier = { calendrier = true },
+                    onFiche = { modele.commencerFiche(); rang = it }, onActualiser = modele::actualiser, onReglages = { reglages = true },
                 )
             }
         }
     }
+    if (calendrier && journal != null) Calendrier(etat.jours, journal.jour, onJour = { calendrier = false; modele.choisir(it) }) { calendrier = false }
 }
 
 // --- Liste du jour ----------------------------------------------------------
@@ -116,11 +120,13 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
 @Composable
 fun EcranListe(
     etat: Etat, journal: Journal?, rubrique: Rubrique, nouvelleVersion: String?, onRubrique: (Rubrique) -> Unit,
-    onAvant: (() -> Unit)?, onApres: (() -> Unit)?, onFiche: (Int) -> Unit, onActualiser: () -> Unit, onReglages: () -> Unit,
+    onAvant: (() -> Unit)?, onApres: (() -> Unit)?, onCalendrier: () -> Unit, onFiche: (Int) -> Unit, onActualiser: () -> Unit, onReglages: () -> Unit,
 ) = Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            journal?.let { dateLongue(it.jour) } ?: "Sentinelle", Modifier.weight(1f).semantics { heading() },
+            journal?.let { "${dateLongue(it.jour)} ▾" } ?: "Sentinelle",
+            Modifier.weight(1f).then(if (journal == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Ouvrir le calendrier", onClick = onCalendrier))
+                .semantics { heading(); if (journal != null) contentDescription = dateLongue(journal.jour) },
             fontSize = 23.sp, lineHeight = 28.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
         )
         if (etat.chargement) CircularProgressIndicator(Modifier.padding(12.dp).size(22.dp), strokeWidth = 2.dp)
@@ -145,7 +151,10 @@ fun EcranListe(
     Box(Modifier.weight(1f)) {
         val fiches = journal?.liste(rubrique).orEmpty()
         if (journal == null && !etat.chargement) Text(
-            "Aucun journal pour l’instant.", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (etat.jours.isEmpty()) "Aucun journal pour l’instant." else "Ce journal est illisible. Touchez ↻ pour le reprendre.", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (journal != null && fiches.isEmpty()) Text(
+            "Aucun fait important repéré ce jour-là.", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         // Une position par jour et par rubrique : on retrouve sa place en revenant d'une fiche.
         val position = rememberSaveable(journal?.jour, rubrique, saver = LazyListState.Saver) { LazyListState() }
@@ -181,11 +190,11 @@ private fun Ligne(fiche: Fiche, rubrique: Rubrique, onClic: () -> Unit) = Row(
     Photo(fiche, Modifier.size(104.dp).clip(FORME_VIGNETTE), 32.dp)
 }
 
-/** Genre et ampleur : nombre de recherches en France, nombre de pays pour le monde. */
+/** Genre et ampleur : nombre de recherches en France, pays concernés pour le monde. */
 @Composable
 private fun Repere(fiche: Fiche, rubrique: Rubrique) {
     val genre = genre(fiche.categorie)
-    val ampleur = if (rubrique == Rubrique.FRANCE) "${volume(fiche.volumeFrance)} recherches" else "${fiche.pays.size} pays"
+    val ampleur = if (rubrique == Rubrique.FRANCE) "${volume(fiche.volumeFrance)} recherches" else lieux(fiche.pays)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(genre.nom, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = genre.couleur)
         Text(ampleur, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -247,7 +256,7 @@ fun EcranFiche(fiche: Fiche, rubrique: Rubrique, onRetour: () -> Unit) =
                 Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(fiche.recherches.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        fiche.pays.joinToString(", ") { Locale.Builder().setRegion(it).build().getDisplayCountry(Locale.FRENCH) },
+                        fiche.pays.joinToString(", ", transform = ::nomPays),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text("${volume(fiche.volumeMonde)} recherches au total", style = MaterialTheme.typography.bodySmall)
@@ -338,10 +347,10 @@ fun EcranReglages(onLien: (String) -> String?, onRetour: () -> Unit) {
 // --- Éléments communs -------------------------------------------------------
 
 @Composable
-private fun Modifier.panneau(): Modifier = clip(FORME).background(MaterialTheme.colorScheme.surfaceContainer)
+internal fun Modifier.panneau(): Modifier = clip(FORME).background(MaterialTheme.colorScheme.surfaceContainer)
 
 @Composable
-private fun BoutonSigne(signe: String, description: String, onClic: (() -> Unit)?) = IconButton(
+internal fun BoutonSigne(signe: String, description: String, onClic: (() -> Unit)?) = IconButton(
     { onClic?.invoke() }, Modifier.semantics { contentDescription = description }, enabled = onClic != null,
 ) { Text(signe, Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
 

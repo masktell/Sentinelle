@@ -1,5 +1,6 @@
 package fr.sentinelle.ui
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fr.sentinelle.donnees.ClientPcloud
@@ -26,7 +27,10 @@ interface Reglages {
 }
 
 data class Etat(
-    val journaux: List<Journal> = emptyList(),
+    /** Les jours qui ont un journal, le plus récent d'abord. */
+    val jours: List<String> = emptyList(),
+    /** Le journal affiché. */
+    val journal: Journal? = null,
     /** Vrai tant qu'aucun lien n'est réglé : l'application montre un journal d'exemple. */
     val exemple: Boolean = false,
     val chargement: Boolean = false,
@@ -39,13 +43,38 @@ class JournalViewModel(
     private val exemple: () -> Journal,
     private val ouvrir: (LienPcloud) -> Dossier = { ClientPcloud(it) },
     private val fond: CoroutineDispatcher = Dispatchers.IO,
+    private val memoire: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
     private val _etat = MutableStateFlow(Etat())
     val etat: StateFlow<Etat> = _etat.asStateFlow()
 
+    /** Le jour choisi ; nul pour suivre le plus récent. */
+    private var choisi: String?
+        get() = memoire["jour"]
+        set(valeur) { memoire["jour"] = valeur }
+
+    /** Le jour de la fiche ouverte : un journal qui arrive pendant la lecture ne la remplace pas. */
+    private var enLecture: String?
+        get() = memoire["lecture"]
+        set(valeur) { memoire["lecture"] = valeur }
+
     init {
         viewModelScope.launch { relire() }
         actualiser()
+    }
+
+    fun choisir(jour: String) {
+        choisi = jour.takeIf { it != _etat.value.jours.firstOrNull() }
+        viewModelScope.launch { relire() }
+    }
+
+    fun commencerFiche() {
+        enLecture = _etat.value.journal?.jour
+    }
+
+    fun finirFiche() {
+        enLecture = null
+        viewModelScope.launch { relire() }
     }
 
     fun actualiser() {
@@ -78,6 +107,7 @@ class JournalViewModel(
         if (texte.trim() != reglages.lien) {
             reglages.lien = texte.trim()
             kiosque.vider()
+            choisi = null
         }
         actualiser()
         return null
@@ -85,7 +115,13 @@ class JournalViewModel(
 
     private suspend fun relire() {
         val sansLien = reglages.lien == null
-        val journaux = withContext(fond) { if (sansLien) listOf(exemple()) else kiosque.lire() }
-        _etat.update { it.copy(journaux = journaux, exemple = sansLien) }
+        val (jours, journal) = withContext(fond) {
+            if (sansLien) exemple().let { listOf(it.jour) to it }
+            else {
+                val jours = kiosque.jours()
+                jours to ((enLecture ?: choisi)?.takeIf { it in jours } ?: jours.firstOrNull())?.let(kiosque::ouvrir)
+            }
+        }
+        _etat.update { it.copy(jours = jours, journal = journal, exemple = sansLien) }
     }
 }

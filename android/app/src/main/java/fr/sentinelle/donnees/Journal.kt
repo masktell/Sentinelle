@@ -68,5 +68,18 @@ fun dateLongue(jour: String): String = runCatching {
     LocalDate.parse(jour).format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)).replaceFirstChar { it.titlecase(Locale.FRENCH) }
 }.getOrDefault(jour)
 
+/** « Brésil », « Brésil et 3 autres pays » : le pays étranger où le sujet a été le plus cherché, puis le nombre d'autres. */
+fun lieux(pays: List<String>): String {
+    val premier = pays.firstOrNull { it != "FR" } ?: pays.firstOrNull() ?: return ""
+    val nom = nomPays(premier)
+    return when (val autres = pays.size - 1) {
+        0 -> nom
+        1 -> "$nom et 1 autre pays"
+        else -> "$nom et $autres autres pays"
+    }
+}
+
+fun nomPays(code: String): String = Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.FRENCH)
+
 /** « 100 000+ » : Google arrondit vers le bas. */
 fun volume(nombre: Int): String = "%,d".format(Locale.ROOT, nombre).replace(',', '\u202F') + "+"
