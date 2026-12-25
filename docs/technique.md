@@ -40,6 +40,8 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 **Importance.** Après lecture des articles, chaque fiche reçoit une note : 3 pour un fait majeur (guerre, catastrophe, attentat, changement de pouvoir), 2 pour un fait important, 1 pour un sujet secondaire (match ordinaire, célébrité, sortie de film). « Monde » ne garde que les notes 2 et 3. Un fait grave que personne n'a cherché sur Google reste absent.
 
+**Lieux.** L'IA donne aussi les pays où le fait se passe, trois au plus (`lieux`). L'application les affiche sur les cartes de « Monde ». Les pays où le sujet a été cherché (`pays`) sont dans le volet « Recherches et pays ». Un journal sans `lieux` affiche « Recherché dans 10 pays ».
+
 **Regroupement.** L'IA reçoit 200 recherches environ : les 90 plus fréquentes en France et celles du repérage, 120 au plus. Pour chaque événement, elle donne des mots-clés ; le robot y rattache ensuite les formulations trop rares pour lui avoir été soumises. Après la rédaction, une seconde vérification réunit les fiches qui racontent la même histoire.
 
 **Tri.** Seules les recherches de service sont écartées d'office (météo courante, horaires, loterie, programme télé). Pour le reste, la presse tranche : un sujet n'est écarté que si aucun article n'explique l'intérêt du jour. Chaque sujet écarté est noté avec sa raison dans le fichier du journal (`ecartes`) ; l'application ne l'affiche pas.

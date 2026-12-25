@@ -94,10 +94,15 @@ class KiosqueTest {
     }
 
     @Test
-    fun `les pays etrangers sont nommes`() {
-        assertEquals("Brésil", lieux(listOf("BR")))
-        assertEquals("Belgique et 1 autre pays", lieux(listOf("FR", "BE")))
-        assertEquals("Brésil et 3 autres pays", lieux(listOf("BR", "PE", "CL", "AR")))
-        assertEquals("", lieux(emptyList()))
+    fun `une fiche du monde nomme les pays de l evenement`() {
+        assertEquals("États-Unis", lieux(listOf("US"), listOf("CL", "PE")))
+        assertEquals("Russie, Ukraine", lieux(listOf("RU", "UA"), listOf("MD")))
+    }
+
+    @Test
+    fun `sans lieu connu une fiche dit seulement ou le sujet est cherche`() {
+        assertEquals("Recherché dans 1 pays", lieux(emptyList(), listOf("BR")))
+        assertEquals("Recherché dans 10 pays", lieux(emptyList(), List(10) { "BR" }))
+        assertEquals("", lieux(emptyList(), emptyList()))
     }
 }

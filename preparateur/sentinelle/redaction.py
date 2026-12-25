@@ -38,7 +38,7 @@ SCHEMA_GROUPES = _objet(
 )
 SCHEMA_FICHE = _objet(
     actualite={"type": "boolean"}, raison=TEXTE, categorie={"type": "string", "enum": list(CATEGORIES)}, titre=TEXTE,
-    importance={"type": "integer", "enum": [1, 2, 3]}, en_bref=TEXTE, pourquoi=TEXTE, article={"type": "array", "items": TEXTE}, sources_utilisees=ENTIERS, video={"type": "integer"},
+    importance={"type": "integer", "enum": [1, 2, 3]}, lieux={"type": "array", "items": TEXTE}, en_bref=TEXTE, pourquoi=TEXTE, article={"type": "array", "items": TEXTE}, sources_utilisees=ENTIERS, video={"type": "integer"},
 )
 SCHEMA_DOUBLONS = _objet(groupes={"type": "array", "items": ENTIERS})
 
@@ -222,6 +222,8 @@ textes vides. Dans le doute, vrai.
 de personnes. 2 = important : fait marquant pour tout un pays, mort d'une figure mondiale, découverte, finale mondiale. \
 1 = secondaire : match ordinaire, vie d'une célébrité, sortie de film ou de série, fait divers local, météo ordinaire, fête \
 habituelle. Entre 1 et 2, choisis 1.
+- lieux : les pays où le fait se passe, ou qu'il concerne directement, le principal d'abord : un à trois codes ISO à deux \
+lettres (US, UA, CD). Ce n'est pas forcément là où les gens l'ont cherché. Liste vide si aucun pays ne s'impose.
 - titre : dit le fait lui-même, en moins de 90 caractères, sans suspense.
 - en_bref : une ou deux phrases, l'essentiel, compréhensible sans rien lire d'autre.
 - pourquoi : une ou deux phrases sur ce qui a déclenché l'intérêt. Ne répète pas en_bref.

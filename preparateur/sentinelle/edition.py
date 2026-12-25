@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -19,6 +20,7 @@ FICHES = 10  # par liste
 IMPORTANCE_MONDE = 2  # note minimale d'un sujet « monde »
 TOURS = 6  # une fiche écartée est remplacée au tour suivant
 PARALLELE = 4
+LIEUX = 3  # pays nommés sur une fiche
 
 journal = logging.getLogger(__name__)
 
@@ -101,10 +103,17 @@ def _fiche(ia: Ia, presse: Presse, youtube: YouTube | None, e: Evenement, jour: 
     return {
         "importance": fiche["importance"], "categorie": fiche["categorie"], "titre": fiche["titre"].strip(), "en_bref": fiche["en_bref"].strip(),
         "pourquoi": fiche["pourquoi"].strip(), "article": [p.strip() for p in fiche["article"] if p.strip()],
+        "lieux": _lieux(fiche["lieux"]),
         "sources": [{"site": a.site, "titre": a.titre, "url": a.url} for a in utiles],
         "image": photo,
         "video": video and {"url": video.url, "titre": video.titre, "site": "YouTube", "vignette": video.vignette, "duree": video.duree, "verticale": video.verticale},
     }
+
+
+def _lieux(codes: list[str]) -> list[str]:
+    """Codes de pays à deux lettres, sans répétition ; le reste est ignoré."""
+    propres = (c.strip().upper() for c in codes)
+    return list(dict.fromkeys("GB" if c == "UK" else c for c in propres if re.fullmatch("[A-Z]{2}", c)))[:LIEUX]
 
 
 def _fusionner(ia: Ia, edition: Edition) -> None:

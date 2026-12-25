@@ -267,7 +267,7 @@ class FausseIa:
 def fiche(titre, **autres):
     return {
         "actualite": True, "raison": "", "categorie": "sport", "titre": titre, "importance": 2, "en_bref": "b", "pourquoi": "p",
-        "article": ["a", "b", "c"], "sources_utilisees": [1], "video": 0,
+        "article": ["a", "b", "c"], "sources_utilisees": [1], "video": 0, "lieux": [],
     } | autres
 
 
@@ -391,6 +391,14 @@ def test_photo_et_video_accompagnent_la_fiche():
     assert avec["video"] == {"url": VIDEO.url, "titre": VIDEO.titre, "site": "YouTube", "vignette": VIDEO.vignette, "duree": 60, "verticale": True}
     assert seule(1, None)["image"] == {"url": VIDEO.vignette, "site": "YouTube"}
     assert seule(9, None)["video"] is None and seule(0, None)["image"] is None
+
+
+def test_la_fiche_dit_ou_le_fait_se_passe_et_non_ou_il_est_cherche():
+    client = FausseIa(fiches={"tempête": fiche("t", lieux=["us", "UK", "US", "États-Unis", "", "CA", "MX"])}, majeurs=["tempête"])
+    e = edition.preparer(client, FaussePresse(), [Sujet("tempête", {"CL": 90, "PE": 9})], JOUR, MAINTENANT)
+    [f] = json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["fiches"]
+    assert f["lieux"] == ["US", "GB", "CA"]
+    assert f["pays"] == ["CL", "PE"]
 
 
 def test_fichiers_pour_l_application():

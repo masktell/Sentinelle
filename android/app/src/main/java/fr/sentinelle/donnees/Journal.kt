@@ -58,6 +58,9 @@ data class Fiche(
     val image: Image? = null,
     val video: Video? = null,
     val recherches: List<String> = emptyList(),
+    /** Où l'événement se passe. */
+    val lieux: List<String> = emptyList(),
+    /** Où il a été cherché, du plus au moins. */
     val pays: List<String> = emptyList(),
     @SerialName("volume_france") val volumeFrance: Int = 0,
     @SerialName("volume_monde") val volumeMonde: Int = 0,
@@ -85,15 +88,11 @@ fun dateLongue(jour: String): String = runCatching {
     LocalDate.parse(jour).format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)).replaceFirstChar { it.titlecase(Locale.FRENCH) }
 }.getOrDefault(jour)
 
-/** « Brésil », « Brésil et 3 autres pays » : le pays étranger où le sujet a été le plus cherché, puis le nombre d'autres. */
-fun lieux(pays: List<String>): String {
-    val premier = pays.firstOrNull { it != "FR" } ?: pays.firstOrNull() ?: return ""
-    val nom = nomPays(premier)
-    return when (val autres = pays.size - 1) {
-        0 -> nom
-        1 -> "$nom et 1 autre pays"
-        else -> "$nom et $autres autres pays"
-    }
+/** « Russie, Ukraine » : où l'événement se passe ; sans lieu connu, « Recherché dans 10 pays ». */
+fun lieux(lieux: List<String>, pays: List<String>): String = when {
+    lieux.isNotEmpty() -> lieux.joinToString(", ", transform = ::nomPays)
+    pays.isNotEmpty() -> "Recherché dans ${pays.size} pays"
+    else -> ""
 }
 
 fun nomPays(code: String): String = Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.FRENCH)

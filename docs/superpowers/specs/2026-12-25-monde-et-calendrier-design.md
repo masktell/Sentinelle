@@ -21,7 +21,7 @@ Source : les recherches Google Trends de tous les pays disponibles.
 
 La liste France ne change pas : ni son classement, ni la place du sport.
 
-Sur la carte, le nombre de pays est remplacé par leur nom : « Brésil », ou « Brésil et 3 autres pays ».
+La carte nomme les pays où l'événement se passe, trois au plus : « Brésil », ou « Russie, Ukraine ».
 
 Limite : un fait grave que personne n'a cherché sur Google reste absent.
 

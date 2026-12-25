@@ -190,11 +190,11 @@ private fun Ligne(fiche: Fiche, rubrique: Rubrique, onClic: () -> Unit) = Row(
     Photo(fiche, Modifier.size(104.dp).clip(FORME_VIGNETTE), 32.dp)
 }
 
-/** Genre et ampleur : nombre de recherches en France, pays concernés pour le monde. */
+/** Genre et ampleur : nombre de recherches en France, pays où il se passe pour le monde. */
 @Composable
 private fun Repere(fiche: Fiche, rubrique: Rubrique) {
     val genre = genre(fiche.categorie)
-    val ampleur = if (rubrique == Rubrique.FRANCE) "${volume(fiche.volumeFrance)} recherches" else lieux(fiche.pays)
+    val ampleur = if (rubrique == Rubrique.FRANCE) "${volume(fiche.volumeFrance)} recherches" else lieux(fiche.lieux, fiche.pays)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(genre.nom, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = genre.couleur)
         Text(ampleur, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -256,7 +256,7 @@ fun EcranFiche(fiche: Fiche, rubrique: Rubrique, onRetour: () -> Unit) =
                 Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(fiche.recherches.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        fiche.pays.joinToString(", ", transform = ::nomPays),
+                        "Recherché dans : " + fiche.pays.joinToString(", ", transform = ::nomPays),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text("${volume(fiche.volumeMonde)} recherches au total", style = MaterialTheme.typography.bodySmall)
