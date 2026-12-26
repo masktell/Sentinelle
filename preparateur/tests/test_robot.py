@@ -467,15 +467,16 @@ def test_chaque_sujet_connait_sa_place_de_la_veille():
     assert "veille" not in json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])
     # Les numéros inconnus ou répétés sont ignorés.
     edition.comparer(FausseIa(suites=[(4, 1), (1, 3), (1, 2), (9, 2), (2, 0)]), e, {"france": ["w", "x", "y", "z"], "monde": []})
-    assert json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["veille"] == {
-        "france": [4, None, 1], "monde": [], "ailleurs": {"france": [False] * 3, "monde": []},
-    }
+    assert json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["veille"] == {"france": [4, None, 1], "monde": []}
 
 
-def test_un_sujet_passe_d_une_liste_a_l_autre_n_est_pas_nouveau():
+def test_chaque_liste_n_est_comparee_qu_a_elle_meme(monkeypatch):
+    demandes = []
+    monkeypatch.setattr(edition, "suites", lambda _, hier, jour: demandes.append((hier, len(jour))) or {})
     e = edition.preparer(FausseIa(), FaussePresse(), [*sujets_france(1), tete("film", {"US": 5})], JOUR, MAINTENANT)
-    edition.comparer(FausseIa(suites=[(2, 2)]), e, {"france": ["w", "film"], "monde": ["z"]})
-    assert e.veille == {"france": [None], "monde": [None], "ailleurs": {"france": [False], "monde": [True]}}
+    edition.comparer(FausseIa(), e, {"france": ["w", "film"], "monde": ["z"]})
+    assert demandes == [(["w", "film"], 1), (["z"], 1)]
+    assert e.veille == {"france": [None], "monde": [None]}
 
 
 def test_une_comparaison_en_panne_laisse_le_journal_paraitre():
@@ -692,7 +693,7 @@ def test_les_jours_sans_credit_sont_tous_faits_apres_la_recharge(robot):
     assert robot.lancer(28) == []
 
 
-DEJA_PREMIER = {"france": [1], "monde": [], "ailleurs": {"france": [False], "monde": []}}
+DEJA_PREMIER = {"france": [1], "monde": []}
 
 
 def test_un_journal_est_compare_a_celui_de_la_veille(robot):

@@ -29,7 +29,7 @@ class Edition:
     evenements: list[Evenement]
     ecartes: list[dict]
     fiches: dict[int, dict] = field(default_factory=dict)  # id(événement) -> fiche
-    veille: dict | None = None  # par liste, la place de chaque sujet la veille ; None : inconnue
+    veille: dict[str, list[int | None]] | None = None  # par liste, la place de chaque sujet la veille ; None : inconnue
 
     def france(self) -> list[Evenement]:
         return sorted((e for e in self.evenements if e.france), key=lambda e: -e.france)[:FICHES]
@@ -142,25 +142,17 @@ def classement(edition: Edition) -> dict[str, list[str]]:
 
 
 def comparer(ia: Ia, edition: Edition, hier: dict[str, list[str]]) -> None:
-    """Note la place que chaque sujet avait la veille dans la même liste, ou s'il était dans l'autre.
-
-    Le journal paraît même sans cette comparaison.
-    """
+    """Note la place que chaque sujet avait la veille dans la même liste. Le journal paraît même sans cette comparaison."""
     aujourdhui = classement(edition)
-    anciens = [(liste, i, resume) for liste, resumes in hier.items() for i, resume in enumerate(resumes, 1)]
-    actuels = [(liste, resume) for liste, resumes in aujourdhui.items() for resume in resumes]
     try:
-        liens = suites(ia, [resume for _, _, resume in anciens], [resume for _, resume in actuels])
+        veille = {}
+        for liste, resumes in aujourdhui.items():
+            liens = suites(ia, hier[liste], resumes)
+            veille[liste] = [liens[i] + 1 if i in liens else None for i in range(len(resumes))]
     except (ErreurIA, PlafondAtteint) as erreur:
         journal.warning("Comparaison avec la veille impossible : %s.", erreur)
         return
-    places: dict[str, list] = {liste: [] for liste in aujourdhui}
-    ailleurs: dict[str, list] = {liste: [] for liste in aujourdhui}
-    for i, (liste, _) in enumerate(actuels):
-        avant, rang, _ = anciens[liens[i]] if i in liens else (None, None, None)
-        places[liste].append(rang if avant == liste else None)
-        ailleurs[liste].append(avant is not None and avant != liste)
-    edition.veille = places | {"ailleurs": ailleurs}
+    edition.veille = veille
 
 
 # --- Fichiers pour l'application --------------------------------------------

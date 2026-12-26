@@ -52,20 +52,13 @@ data class Journal(
     fun evolution(rubrique: Rubrique, i: Int): Int? =
         (if (rubrique == Rubrique.FRANCE) veille?.france else veille?.monde)?.getOrNull(i)?.let { hier -> hier - (i + 1) }
 
-    /** Vrai si le sujet n'était dans aucune des deux listes de la veille ; faux quand la veille est inconnue. */
-    fun nouveau(rubrique: Rubrique, i: Int): Boolean {
-        val ailleurs = (veille ?: return false).ailleurs.let { if (rubrique == Rubrique.FRANCE) it.france else it.monde }
-        return evolution(rubrique, i) == null && !ailleurs.getOrElse(i) { false }
-    }
+    /** Vrai si le sujet n'était pas dans cette liste la veille ; faux quand la veille est inconnue. */
+    fun nouveau(rubrique: Rubrique, i: Int): Boolean = veille != null && evolution(rubrique, i) == null
 }
 
 /** Pour chaque sujet, dans l'ordre du journal, sa place de la veille dans la même liste ; nul s'il n'y était pas. */
 @Serializable
-data class Veille(val france: List<Int?>, val monde: List<Int?>, val ailleurs: Ailleurs = Ailleurs())
-
-/** Vrai pour un sujet qui était la veille dans l'autre liste. */
-@Serializable
-data class Ailleurs(val france: List<Boolean> = emptyList(), val monde: List<Boolean> = emptyList())
+data class Veille(val france: List<Int?>, val monde: List<Int?>)
 
 @Serializable
 data class Fiche(

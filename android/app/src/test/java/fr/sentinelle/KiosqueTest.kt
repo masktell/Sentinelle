@@ -12,7 +12,6 @@ import java.io.File
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Rule
@@ -40,12 +39,12 @@ class KiosqueTest {
     }
 
     @Test
-    fun `un sujet est nouveau s'il n'etait dans aucune liste la veille`() {
+    fun `un sujet est nouveau s'il n'etait pas dans la meme liste la veille`() {
         val sans = FORMAT.decodeFromString<Journal>(journal("2026-12-23"))
         assertFalse(sans.nouveau(Rubrique.FRANCE, 0))
-        val veille = FORMAT.decodeFromString<Veille>("""{"france":[null,2,null],"monde":[null],"ailleurs":{"france":[true,false,false],"monde":[false]}}""")
-        assertEquals(listOf(false, false, true), (0..2).map { sans.copy(veille = veille).nouveau(Rubrique.FRANCE, it) })
-        assertTrue(sans.copy(veille = veille).nouveau(Rubrique.MONDE, 0))
+        val avec = sans.copy(veille = Veille(listOf(null, 2), listOf(1, null)))
+        assertEquals(listOf(true, false), (0..1).map { avec.nouveau(Rubrique.FRANCE, it) })
+        assertEquals(listOf(false, true), (0..1).map { avec.nouveau(Rubrique.MONDE, it) })
     }
 
     @get:Rule val temporaire = TemporaryFolder()
