@@ -109,5 +109,6 @@ class KiosqueTest {
     fun `une fiche du monde donne le nombre de pays et de recherches`() {
         val fiche = FORMAT.decodeFromString<Journal>(journal("2026-12-23")).fiches[0].copy(pays = List(59) { "BR" }, volumeMonde = 232_600)
         assertEquals("59 pays · 232\u202F600+ recherches", ampleurMonde(fiche))
+        assertEquals("1 pays", ampleurMonde(fiche.copy(pays = listOf("CN"), volumeMonde = 0)))
     }
 }

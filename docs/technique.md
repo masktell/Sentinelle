@@ -15,7 +15,7 @@ Le dépôt ne contient ni clé, ni lien pCloud.
 ## Le trajet d'un journal
 
 ```
-Google Trends (page publique de chaque pays, tendances nées la veille)
+Google Trends (page publique de chaque pays, tendances nées la veille) et Baidu pour la Chine
    |  tendances.py : une page toutes les 4 secondes, volumes de recherche
    |  attente.py : recherches gardées jusqu'au dépôt du journal
    v
@@ -35,13 +35,15 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 ## Les règles
 
-**Classement.** France : volume de recherches en France. Monde : nombre de pays où l'événement est parmi les 100 recherches les plus fréquentes, puis nombre total de recherches, sans les événements de la liste France. Un sujet cherché en France mais hors de ses dix premiers peut donc être dans « Monde ».
+**Classement.** France : volume de recherches en France. Monde : recherches par habitant. Pour chaque pays, le robot prend les 10 recherches les plus fréquentes et divise leur volume par le nombre d'habitants (`population.py`), puis additionne tous les pays. Un petit pays pèse ainsi autant qu'un grand. Les événements de la liste France sont retirés, et les 10 premiers sont gardés. Un sujet cherché en France mais hors de ses dix premiers peut donc être dans « Monde ».
 
 **Comparaison avec la veille.** Une fois les fiches écrites, l'IA rapproche les titres du jour de ceux de la veille, liste par liste. Le journal reçoit `veille` : la place de chaque sujet la veille, ou `null` s'il est nouveau. L'application en tire le graphique « Classement ». Sans classement de la veille, ou si la comparaison échoue, `veille` est absent et le graphique ne s'affiche pas.
 
+**Chine.** Google Trends ne couvre pas la Chine : ses sujets viennent de la liste publique de Baidu (`baidu.py`), sans celui que Baidu épingle en tête. Baidu ne donne que les sujets du moment, pas ceux de la veille, et un score au lieu d'un nombre de recherches. Ce score sert au classement, mais n'entre pas dans le total affiché. Si Baidu ne répond pas, le journal se fait sans la Chine.
+
 **Lieux et ampleur.** L'IA donne les pays où le fait se passe, trois au plus (`lieux`). Une carte de « Monde » les affiche à côté de la catégorie, et en dessous le nombre de pays et le total des recherches (`pays` et `volume_monde`), calculés sur les 100 premières recherches de chaque pays, et sur toutes celles de la France. La liste des pays est dans le volet « Recherches et pays ».
 
-**Regroupement.** L'IA reçoit 210 recherches au plus : les 90 plus fréquentes en France et 120 du monde, c'est-à-dire celles présentes dans le plus de pays et les expressions communes à beaucoup de pays (« clint eastwood »). Pour chaque événement, elle donne des mots-clés ; le robot y rattache ensuite les formulations trop rares pour lui avoir été soumises. Après la rédaction, une seconde vérification réunit les fiches qui racontent la même histoire.
+**Regroupement.** L'IA reçoit 210 recherches au plus : les 90 plus fréquentes en France et 120 du monde, c'est-à-dire les plus fréquentes par habitant et les expressions communes à beaucoup de pays (« clint eastwood »). Pour chaque événement, elle donne des mots-clés ; le robot y rattache ensuite les formulations trop rares pour lui avoir été soumises. Après la rédaction, une seconde vérification réunit les fiches qui racontent la même histoire.
 
 **Tri.** Seules les recherches de service sont écartées d'office (météo courante, horaires, loterie, programme télé). Pour le reste, la presse tranche : un sujet n'est écarté que si aucun article n'explique l'intérêt du jour. Chaque sujet écarté est noté avec sa raison dans le fichier du journal (`ecartes`) ; l'application ne l'affiche pas.
 

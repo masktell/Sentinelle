@@ -311,7 +311,7 @@ fun EcranFiche(fiche: Fiche, rubrique: Rubrique, onRetour: () -> Unit) =
                         "Recherché dans : " + fiche.pays.joinToString(", ", transform = ::nomPays),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text("${volume(fiche.volumeMonde)} recherches au total", style = MaterialTheme.typography.bodySmall)
+                    if (fiche.volumeMonde > 0) Text("${volume(fiche.volumeMonde)} recherches au total", style = MaterialTheme.typography.bodySmall)
                 }
             }
             Text(

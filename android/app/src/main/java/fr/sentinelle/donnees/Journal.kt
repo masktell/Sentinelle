@@ -121,8 +121,9 @@ fun dateLongue(jour: String): String = runCatching {
 
 fun nomPays(code: String): String = Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.FRENCH)
 
-/** « 59 pays · 232 600+ recherches » : l'ampleur d'un sujet du monde. */
-fun ampleurMonde(fiche: Fiche): String = "${fiche.pays.size} pays · ${volume(fiche.volumeMonde)} recherches"
+/** « 59 pays · 232 600+ recherches » ; « 1 pays » pour un sujet connu seulement par Baidu, qui ne donne pas de nombre. */
+fun ampleurMonde(fiche: Fiche): String =
+    "${fiche.pays.size} pays" + if (fiche.volumeMonde > 0) " · ${volume(fiche.volumeMonde)} recherches" else ""
 
 /** « 100 000+ » : Google arrondit vers le bas. */
 fun volume(nombre: Int): String = "%,d".format(Locale.ROOT, nombre).replace(',', '\u202F') + "+"

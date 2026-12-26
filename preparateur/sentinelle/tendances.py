@@ -12,6 +12,9 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
+from . import baidu
+from .population import HABITANTS
+
 # Les pays les plus peuplés d'abord : si Google finit par refuser de répondre, ce sont les petits qui manquent.
 PAYS = (
     "FR US IN GB BR ID JP DE MX RU NG PK BD PH VN TR EG IT ZA KR ES CO AR UA PL CA DZ MA SA IQ PE MY AU TH TW NL CL RO KE "
@@ -25,6 +28,7 @@ PAUSE = 4.0  # secondes entre deux pays : Google bloque les demandes trop rappro
 REPOS = 60.0  # secondes d'attente après un refus
 REFUS_MAX = 3  # refus de suite avant d'arrêter la collecte
 PAYS_MINIMUM = 25  # en dessous, le classement mondial n'aurait pas de sens
+TETE = 10  # recherches de chaque pays qui comptent pour le classement du monde
 PREMIERES = 100  # recherches retenues par pays, les plus fréquentes
 PAYS_COMMUNS = 6  # une expression présente dans autant de pays mérite d'être classée
 REQUETES_GARDEES = 8  # autres recherches liées, par tendance
@@ -56,11 +60,26 @@ class Sujet:
 
     nom: str
     volumes: dict[str, int] = field(default_factory=dict)  # pays -> volume
+    tete: dict[str, int] = field(default_factory=dict)  # les mêmes, seulement là où la recherche est dans les 10 premières
     requetes: list[str] = field(default_factory=list)
 
     @property
     def total(self) -> int:
-        return sum(self.volumes.values())
+        return total(self.volumes)
+
+    @property
+    def par_habitant(self) -> float:
+        return par_habitant(self.tete)
+
+
+def total(volumes: dict[str, int]) -> int:
+    """Nombre de recherches. La Chine n'y est pas : Baidu donne un score, pas un nombre de recherches."""
+    return sum(v for pays, v in volumes.items() if pays != baidu.CHINE)
+
+
+def par_habitant(tete: dict[str, int]) -> float:
+    """Recherches par million d'habitants, additionnées sur tous les pays : un petit pays pèse autant qu'un grand."""
+    return sum(v / HABITANTS[pays] for pays, v in tete.items())
 
 
 class _SansRedirection(urllib.request.HTTPRedirectHandler):
@@ -95,7 +114,9 @@ def extraire(page: str, pays: str, jour: date) -> list[Tendance]:
     ]
 
 
-def collecter(jour: date, attendre: Callable[[float], None], lire: Callable[[str], str] = lire_page) -> dict[str, list[Tendance]]:
+def collecter(
+    jour: date, attendre: Callable[[float], None], lire: Callable[[str], str] = lire_page, lire_baidu: Callable[[], str] = baidu.lire_page,
+) -> dict[str, list[Tendance]]:
     """Tendances du jour dans tous les pays. Un pays en panne est laissé de côté ; la France est indispensable."""
     resultat: dict[str, list[Tendance]] = {}
     refus = 0
@@ -120,7 +141,11 @@ def collecter(jour: date, attendre: Callable[[float], None], lire: Callable[[str
     resultat = {p: t for p, t in resultat.items() if t}
     if FRANCE not in resultat or len(resultat) < PAYS_MINIMUM:
         raise ErreurTendances(f"Collecte insuffisante : {len(resultat)} pays, France {'lue' if FRANCE in resultat else 'absente'}.")
-    journal.info("Tendances lues dans %d pays.", len(resultat))
+    try:
+        resultat[baidu.CHINE] = [Tendance(baidu.CHINE, nom, score) for nom, score in baidu.extraire(lire_baidu())]
+    except (OSError, ValueError, LookupError, TypeError) as e:
+        journal.warning("Chine laissée de côté (%s : %s).", type(e).__name__, e)
+    journal.info("Tendances lues dans %d pays%s.", len(resultat), ", dont la Chine" if baidu.CHINE in resultat else "")
     return resultat
 
 
@@ -134,9 +159,12 @@ def reunir(tendances: dict[str, list[Tendance]]) -> list[Sujet]:
     """Rassemble les recherches écrites pareil dans plusieurs pays, parmi les 100 premières de chacun ; toutes pour la France."""
     sujets: dict[str, Sujet] = {}
     for pays, liste in tendances.items():
-        for t in liste if pays == FRANCE else sorted(liste, key=lambda t: -t.volume)[:PREMIERES]:
+        classees = sorted(liste, key=lambda t: -t.volume)
+        for i, t in enumerate(classees if pays == FRANCE else classees[:PREMIERES]):
             s = sujets.setdefault(cle(t.nom), Sujet(t.nom))
             s.volumes[pays] = max(s.volumes.get(pays, 0), t.volume)
+            if i < TETE:
+                s.tete[pays] = max(s.tete.get(pays, 0), t.volume)
             s.requetes += [r for r in t.requetes if r not in s.requetes and r != s.nom]
     return list(sujets.values())
 
@@ -152,7 +180,7 @@ def a_classer(sujets: list[Sujet], nombre: int = 90) -> list[Sujet]:
 
 
 def a_classer_monde(sujets: list[Sujet], nombre: int = 120, nombre_communs: int = 40) -> list[Sujet]:
-    """Les recherches présentes dans le plus de pays, puis les plus fréquentes.
+    """Les recherches les plus fréquentes par habitant, parmi les 10 premières de chaque pays.
 
     S'y ajoutent les expressions communes à beaucoup de pays (« clint eastwood »), dont chaque formulation est rare.
     """
@@ -166,7 +194,7 @@ def a_classer_monde(sujets: list[Sujet], nombre: int = 120, nombre_communs: int 
             meilleur.setdefault(paire, s)
     communs = sorted((p for p in pays_de if len(pays_de[p]) >= PAYS_COMMUNS), key=lambda p: -len(pays_de[p]))
     choisis = {id(s): s for s in (meilleur[p] for p in communs[:nombre_communs])}
-    for s in sorted(etrangers, key=lambda s: (-len(s.volumes), -s.total)):
+    for s in sorted((s for s in etrangers if s.tete), key=lambda s: -s.par_habitant):
         if len(choisis) >= nombre:
             break
         choisis.setdefault(id(s), s)

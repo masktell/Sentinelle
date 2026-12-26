@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 import anthropic
 import pytest
 
-from sentinelle import articles, cli, edition, ia, redaction, tendances
+from sentinelle import articles, cli, edition, ia, population, redaction, tendances
 from sentinelle.articles import Article, Presse
 from sentinelle.attente import Attente
 from sentinelle.etat import Etat, charger, enregistrer
@@ -25,6 +25,17 @@ MAINTENANT = datetime(2026, 12, 24, 2, tzinfo=timezone.utc)
 def page_trends(*lignes, debut=datetime(2026, 12, 23, 12, tzinfo=timezone.utc)):
     donnees = [None, [[nom, None, "FR", [int(debut.timestamp())], None, None, volume, None, 100, liees] for nom, volume, liees in lignes]]
     return f"<script>AF_initDataCallback({{key: 'ds:0', hash: '2', data:{json.dumps(donnees)}, sideChannel: {{}}}});</script>"
+
+
+def page_baidu():
+    sujets = [("épinglé", 99, True), ("b", 5, False), ("a", 7, False)]
+    contenu = [{"word": nom, "hotScore": str(score), "isTop": epingle} for nom, score, epingle in sujets]
+    return f"<html><!--s-data:{json.dumps({'data': {'cards': [{'component': 'rankList', 'content': contenu}]}})}--></html>"
+
+
+def tete(nom, volumes):
+    """Une recherche qui est dans les 10 premières de tous ses pays."""
+    return Sujet(nom, volumes, dict(volumes))
 
 
 # --- Tendances ---
@@ -55,8 +66,8 @@ def test_collecte_ralentit_apres_un_refus_puis_reprend():
             raise e
         return page_trends((pays, 100, None))
 
-    resultat = tendances.collecter(JOUR, attentes.append, lire)
-    assert len(resultat) == len(tendances.PAYS)
+    resultat = tendances.collecter(JOUR, attentes.append, lire, page_baidu)
+    assert len(resultat) == len(tendances.PAYS) + 1
     assert tendances.REPOS in attentes
 
 
@@ -69,7 +80,7 @@ def test_collecte_garde_ce_qui_est_lu_quand_google_bloque():
         lus.append(pays)
         return page_trends((pays, 100, None))
 
-    assert len(tendances.collecter(JOUR, lambda _: None, lire)) == 40
+    assert len(tendances.collecter(JOUR, lambda _: None, lire, page_baidu)) == 41
 
 
 def test_collecte_sans_la_france_echoue():
@@ -79,7 +90,7 @@ def test_collecte_sans_la_france_echoue():
         return page_trends((pays, 100, None))
 
     with pytest.raises(tendances.ErreurTendances):
-        tendances.collecter(JOUR, lambda _: None, lire)
+        tendances.collecter(JOUR, lambda _: None, lire, page_baidu)
 
 
 def test_reunir_ignore_accents_et_majuscules():
@@ -95,13 +106,36 @@ def test_seules_les_100_premieres_recherches_d_un_pays_comptent_sauf_en_france()
     assert sujets["s51"] == {"FR": 51, "US": 51} and sujets["s50"] == {"FR": 50}
 
 
-def test_le_nombre_de_pays_passe_avant_le_volume():
-    partout, deux_gros, deux_petits = Sujet("a", {"US": 1, "GB": 1, "IN": 1}), Sujet("b", {"US": 900, "FR": 9}), Sujet("c", {"US": 5, "GB": 5})
-    un_seul, francais = Sujet("d", {"US": 99_999}), Sujet("pantin", {"FR": 99_999})
-    tous = [francais, un_seul, deux_petits, deux_gros, partout]
-    assert tendances.a_classer_monde(tous) == [partout, deux_gros, deux_petits, un_seul]
-    assert tendances.a_classer_monde(tous, 2) == [partout, deux_gros]
-    assert tendances.a_classer(tous) == [francais, deux_gros]
+def test_les_recherches_sont_ramenees_au_nombre_d_habitants():
+    # Pour un même volume, la Finlande (5,7 millions) pèse plus que l'Inde (1 464 millions) ; les pays s'additionnent.
+    inde, finlande, partout = tete("a", {"IN": 1000}), tete("b", {"FI": 1000}), tete("c", {"FI": 1000, "SE": 10})
+    hors_tete, francais = Sujet("d", {"FI": 99_999}), tete("pantin", {"FR": 99_999})
+    tous = [francais, inde, hors_tete, finlande, partout]
+    assert tendances.a_classer_monde(tous) == [partout, finlande, inde]
+    assert tendances.a_classer_monde(tous, 2) == [partout, finlande]
+    assert inde.par_habitant == pytest.approx(1000 / 1463.866, rel=0.01)
+
+
+def test_seules_les_10_premieres_recherches_d_un_pays_comptent_pour_le_monde():
+    sujets = tendances.reunir({"US": [Tendance("US", f"s{i}", i) for i in range(1, 13)]})
+    assert {s.nom for s in sujets if s.tete} == {f"s{i}" for i in range(3, 13)}
+
+
+def test_tous_les_pays_ont_un_nombre_d_habitants():
+    assert {*tendances.PAYS, "CN"} <= population.HABITANTS.keys()
+
+
+def test_la_chine_vient_de_baidu_et_son_score_n_est_pas_un_nombre_de_recherches():
+    lu = tendances.collecter(JOUR, lambda _: None, lambda pays: page_trends(("a", 100, None)), page_baidu)
+    assert lu["CN"] == [Tendance("CN", "a", 7), Tendance("CN", "b", 5)]
+    a = next(s for s in tendances.reunir(lu) if s.nom == "a")
+    assert "CN" in a.tete and a.total == 100 * len(tendances.PAYS)
+
+
+@pytest.mark.parametrize("page", ["<html></html>", '<!--s-data:{"data": {"cards": []}}-->'])
+def test_une_panne_de_baidu_laisse_les_autres_pays(page):
+    lu = tendances.collecter(JOUR, lambda _: None, lambda pays: page_trends((pays, 100, None)), lambda: page)
+    assert "CN" not in lu and len(lu) == len(tendances.PAYS)
 
 
 # --- Articles ---
@@ -399,13 +433,13 @@ def monde(client, *sujets):
     return [x.nom for x in e.monde()], [x.nom for x in e.france()]
 
 
-def test_le_monde_est_classe_par_pays_puis_recherches_sans_la_liste_france():
-    sujets = Sujet("d", {"US": 10}), Sujet("c", {"US": 900}), Sujet("b", {"PE": 1, "CL": 1}), Sujet("trêve", {"FR": 50, "UA": 5, "RU": 5})
+def test_le_monde_est_classe_par_habitant_sans_la_liste_france():
+    sujets = tete("d", {"US": 1000}), tete("c", {"FI": 900}), tete("b", {"FI": 800, "SE": 5000}), tete("trêve", {"FR": 50, "UA": 5000})
     assert monde(FausseIa(), *sujets) == (["b", "c", "d"], ["trêve"])
 
 
 def test_un_sujet_hors_du_top_10_francais_reste_dans_le_monde():
-    dans_les_deux = Sujet("noël", {"FR": 1, "US": 5, "GB": 5})
+    dans_les_deux = Sujet("noël", {"FR": 1, "US": 5, "GB": 5}, {"US": 5, "GB": 5})
     liste_monde, liste_france = monde(FausseIa(), *sujets_france(10), dans_les_deux)
     assert liste_monde == ["noël"] and "noël" not in liste_france
 
@@ -452,14 +486,14 @@ def test_photo_et_video_accompagnent_la_fiche():
 
 def test_la_fiche_dit_ou_le_fait_se_passe_et_non_ou_il_est_cherche():
     client = FausseIa(fiches={"tempête": fiche("t", lieux=["us", "UK", "US", "États-Unis", "", "CA", "MX"])})
-    e = edition.preparer(client, FaussePresse(), [Sujet("tempête", {"CL": 90, "PE": 9})], JOUR, MAINTENANT)
+    e = edition.preparer(client, FaussePresse(), [tete("tempête", {"CL": 90, "PE": 9})], JOUR, MAINTENANT)
     [f] = json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["fiches"]
     assert f["lieux"] == ["US", "GB", "CA"]
     assert f["pays"] == ["CL", "PE"]
 
 
 def test_fichiers_pour_l_application():
-    sujets = [Sujet("commun", {"FR": 50, "US": 10, "BR": 10}), Sujet("français", {"FR": 80}), Sujet("étranger", {"BR": 9})]
+    sujets = [tete("commun", {"FR": 50, "US": 10, "BR": 10}), tete("français", {"FR": 80}), tete("étranger", {"BR": 9})]
     e = edition.preparer(FausseIa(), FaussePresse(), sujets, JOUR, MAINTENANT)
     nom, contenu = edition.fichier_jour(e, JOUR, 70, MAINTENANT)
     lu = json.loads(contenu)

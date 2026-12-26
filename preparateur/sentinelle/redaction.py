@@ -8,7 +8,7 @@ from datetime import date
 
 from .articles import Article
 from .ia import ErreurIA, Ia
-from .tendances import FRANCE, Sujet, cle
+from .tendances import FRANCE, Sujet, cle, par_habitant, total
 from .youtube import Video
 
 CATEGORIES = ("politique", "international", "economie", "societe", "faits_divers", "sport", "culture", "sciences", "sante", "tech", "meteo")
@@ -46,19 +46,28 @@ class Evenement:
     volumes: dict[str, int]  # pays -> recherches, toutes formulations réunies
     recherches: list[str]  # ce que les gens ont tapé, du plus au moins cherché
     requetes: list[tuple[str, str]] = field(default_factory=list)  # (recherche de presse, langue)
+    tete: dict[str, int] = field(default_factory=dict)  # comme `volumes`, pour les recherches du top 10 de chaque pays
 
     @property
     def total(self) -> int:
-        return sum(self.volumes.values())
+        return total(self.volumes)
+
+    @property
+    def par_habitant(self) -> float:
+        return par_habitant(self.tete)
 
     @property
     def france(self) -> int:
         return self.volumes.get(FRANCE, 0)
 
+    def ajouter(self, autre: Evenement | Sujet) -> None:
+        for cumul, volumes in ((self.volumes, autre.volumes), (self.tete, autre.tete)):
+            for pays, volume in volumes.items():
+                cumul[pays] = cumul.get(pays, 0) + volume
+
     def absorber(self, autre: Evenement) -> None:
         """Le même événement sous un autre nom : les recherches s'additionnent."""
-        for pays, volume in autre.volumes.items():
-            self.volumes[pays] = self.volumes.get(pays, 0) + volume
+        self.ajouter(autre)
         self.recherches += [r for r in autre.recherches if r not in self.recherches]
 
 
@@ -139,21 +148,19 @@ def _rattacher(mots_cles: list[tuple[Evenement, list[str]]], autres: Iterable[Su
         nom = f" {cle(s.nom)} "
         e = next((e for e, motif in motifs if motif in nom), None)
         if e is not None:
-            for pays, volume in s.volumes.items():
-                e.volumes[pays] = e.volumes.get(pays, 0) + volume
+            e.ajouter(s)
 
 
 def _evenement(membres: list[Sujet], nom: str, requetes: list[tuple[str, str]]) -> Evenement:
-    volumes: dict[str, int] = {}
-    for s in membres:
-        for pays, volume in s.volumes.items():
-            volumes[pays] = volumes.get(pays, 0) + volume
     langue = requetes[-1][1] if requetes else "fr"
     autres = [s.nom for s in membres] + [r for s in membres[:2] for r in s.requetes[:2]]
     # Les mots tapés par les gens servent de recherches de secours, en français puis dans la langue d'origine.
     secours = [(r, langue_) for r in dict.fromkeys(autres[:4]) for langue_ in dict.fromkeys(("fr", langue))]
     propres = [(r.strip(), l) for r, l in requetes + secours if r.strip()]
-    return Evenement(nom, volumes, [s.nom for s in membres], list(dict.fromkeys(propres)))
+    evenement = Evenement(nom, {}, [s.nom for s in membres], list(dict.fromkeys(propres)))
+    for s in membres:
+        evenement.ajouter(s)
+    return evenement
 
 
 # --- Fiche ------------------------------------------------------------------

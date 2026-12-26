@@ -35,10 +35,10 @@ class Edition:
         return sorted((e for e in self.evenements if e.france), key=lambda e: -e.france)[:FICHES]
 
     def monde(self) -> list[Evenement]:
-        """Sujets cherchés dans le plus de pays, puis le plus de fois, sans ceux de la liste France."""
+        """Sujets les plus cherchés par habitant, tous pays additionnés, sans ceux de la liste France."""
         deja = {id(e) for e in self.france()}
-        retenus = (e for e in self.evenements if e.volumes.keys() != {FRANCE} and id(e) not in deja)
-        return sorted(retenus, key=lambda e: (-len(e.volumes), -e.total))[:FICHES]
+        retenus = (e for e in self.evenements if e.tete.keys() - {FRANCE} and id(e) not in deja)
+        return sorted(retenus, key=lambda e: -e.par_habitant)[:FICHES]
 
     def choisis(self) -> list[Evenement]:
         return list({id(e): e for e in self.france() + self.monde()}.values())
