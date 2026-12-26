@@ -6,6 +6,7 @@
 - `android/` : l'application, en Kotlin et Compose ;
 - `donnees/etat.json` : les dépenses du mois et la liste des journaux déposés ;
 - `donnees/attente/` : les recherches des jours dont le journal reste à faire ;
+- `donnees/classements/` : les classements des 7 derniers jours, pour la comparaison avec la veille ;
 - `outils/compiler.sh` : teste et compile l'application ;
 - `outils/publier-apk.sh` : publie la version sur GitHub.
 
@@ -18,8 +19,6 @@ Google Trends (page publique de chaque pays, tendances nées la veille)
    |  tendances.py : une page toutes les 4 secondes, volumes de recherche
    |  attente.py : recherches gardées jusqu'au dépôt du journal
    v
-Repérage des faits importants à l'étranger (redaction.py, Claude)
-   v
 Regroupement par événement (redaction.py, Claude)
    |  toutes langues réunies, volumes additionnés, recherches pratiques écartées
    v
@@ -29,20 +28,20 @@ Presse (articles.py) : Bing Actualités donne les liens, le robot lit les articl
 Fiches (redaction.py, Claude), puis recherche des doublons (edition.py)
    |  un sujet écarté est remplacé par le suivant
    v
+Comparaison avec le classement de la veille (redaction.py, Claude)
+   v
 pCloud (lien de dépôt)  -->  application (lien de lecture)
 ```
 
 ## Les règles
 
-**Classement.** France : volume de recherches en France. Monde : les faits importants cherchés dans d'autres pays et absents de la liste France, classés par importance, puis par nombre de pays, puis par volume. Il y en a dix au plus, parfois moins.
+**Classement.** France : volume de recherches en France. Monde : nombre de pays où l'événement est cherché, puis nombre total de recherches, sans les événements de la liste France. Un sujet cherché en France mais hors de ses dix premiers peut donc être dans « Monde ».
 
-**Repérage.** L'IA lit les 10 recherches les plus fréquentes de chaque pays, les 150 plus gros volumes du monde et les expressions communes à beaucoup de pays. Elle garde celles qui peuvent cacher un fait important, même dans un seul pays.
-
-**Importance.** Après lecture des articles, chaque fiche reçoit une note : 3 pour un fait majeur (guerre, catastrophe, attentat, changement de pouvoir), 2 pour un fait important, 1 pour un sujet secondaire (match ordinaire, célébrité, sortie de film). « Monde » ne garde que les notes 2 et 3. Un fait grave que personne n'a cherché sur Google reste absent.
+**Comparaison avec la veille.** Une fois les fiches écrites, l'IA rapproche les titres du jour de ceux de la veille, liste par liste. Le journal reçoit `veille` : la place de chaque sujet la veille, ou `null` s'il est nouveau. L'application en tire le graphique « Classement ». Sans classement de la veille, ou si la comparaison échoue, `veille` est absent et le graphique ne s'affiche pas.
 
 **Lieux.** L'IA donne aussi les pays où le fait se passe, trois au plus (`lieux`). L'application les affiche sur les cartes de « Monde ». Les pays où le sujet a été cherché (`pays`) sont dans le volet « Recherches et pays ». Un journal sans `lieux` affiche « Recherché dans 10 pays ».
 
-**Regroupement.** L'IA reçoit 200 recherches environ : les 90 plus fréquentes en France et celles du repérage, 120 au plus. Pour chaque événement, elle donne des mots-clés ; le robot y rattache ensuite les formulations trop rares pour lui avoir été soumises. Après la rédaction, une seconde vérification réunit les fiches qui racontent la même histoire.
+**Regroupement.** L'IA reçoit 210 recherches au plus : les 90 plus fréquentes en France et 120 du monde, c'est-à-dire celles présentes dans le plus de pays et les expressions communes à beaucoup de pays (« clint eastwood »). Pour chaque événement, elle donne des mots-clés ; le robot y rattache ensuite les formulations trop rares pour lui avoir été soumises. Après la rédaction, une seconde vérification réunit les fiches qui racontent la même histoire.
 
 **Tri.** Seules les recherches de service sont écartées d'office (météo courante, horaires, loterie, programme télé). Pour le reste, la presse tranche : un sujet n'est écarté que si aucun article n'explique l'intérêt du jour. Chaque sujet écarté est noté avec sa raison dans le fichier du journal (`ecartes`) ; l'application ne l'affiche pas.
 
@@ -58,7 +57,7 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 ## Lancer le robot
 
-Chaque nuit à 3 h 07, heure de Paris, GitHub lance le mode `normal`, qui prépare le journal de la veille. GitHub peut prendre du retard.
+GitHub lance souvent les tâches programmées avec 6 à 7 heures de retard. Le mode `normal` est donc programmé sept fois, toutes les deux heures de 19 h 17 à 7 h 17, heure de Paris. Le premier passage qui arrive après 3 h prépare le journal de la veille ; les autres s'arrêtent sans dépense. Avant 3 h, un passage programmé ne fait rien : les recherches de la veille ne sont pas encore complètes.
 
 Pour un lancement à la main : onglet Actions, « Préparateur », « Run workflow », depuis `main` :
 

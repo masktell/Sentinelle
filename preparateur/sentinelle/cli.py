@@ -13,13 +13,15 @@ import anthropic
 
 from .articles import Presse
 from .attente import Attente
-from .edition import en_json, fichier_index, fichier_jour, preparer
+from .classements import Classements
+from .edition import classement, comparer, en_json, fichier_index, fichier_jour, preparer
 from .etat import charger, enregistrer
 from .ia import MODELE, TARIFS, Compteur, ErreurIA, IaClaude, PlafondAtteint
 from .pcloud import DepotPcloud, ErreurDepot
 from .tendances import PARIS, ErreurTendances, collecter, reunir
 from .youtube import YouTube
 
+HEURE = 3  # heure de Paris ; avant, les recherches de la veille ne sont pas encore complètes
 RACINE = Path(__file__).resolve().parents[2]
 TEMPS_MAX = 25 * 60  # secondes ; passé ce délai, aucun autre journal n'est commencé
 MODES = ("essai-pcloud", "essai-tendances", "essai-youtube", "normal")
@@ -36,6 +38,10 @@ def jour_couvert(maintenant: datetime) -> date:
     return maintenant.astimezone(PARIS).date() - timedelta(days=1)
 
 
+def trop_tot(maintenant: datetime) -> bool:
+    return maintenant.astimezone(PARIS).hour < HEURE
+
+
 def _secret(nom: str) -> str:
     valeur = os.environ.get(nom, "").strip()
     if not valeur:
@@ -50,8 +56,11 @@ def essayer_tendances(jour: date) -> None:
     journal.info("%d recherches différentes. Les plus fréquentes : %s.", len(sujets), " ; ".join(s.nom for s in sujets[:15]))
 
 
-def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE, recherche: str = "") -> None:
+def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE, recherche: str = "", programme: bool = False) -> None:
     maintenant = datetime.now(timezone.utc)
+    if programme and trop_tot(maintenant):
+        journal.info("Avant %d h, heure de Paris : un prochain passage fera le journal.", HEURE)
+        return
     if mode == "essai-tendances":
         essayer_tendances(jour_couvert(maintenant))
         return
@@ -93,7 +102,7 @@ def _preparer_journaux(depot: DepotPcloud, modele: str, refaire: bool, donnees: 
     Les recherches de la veille sont mises à l'abri avant toute demande à l'IA. Un jour raté reste en attente.
     """
     debut = time.monotonic()
-    chemin, attente = donnees / "etat.json", Attente(donnees / "attente")
+    chemin, attente, classements = donnees / "etat.json", Attente(donnees / "attente"), Classements(donnees / "classements")
     etat = charger(chemin)
     veille = jour_couvert(maintenant)
     erreur: Exception | None = None
@@ -125,7 +134,7 @@ def _preparer_journaux(depot: DepotPcloud, modele: str, refaire: bool, donnees: 
                     journal.warning("Temps écoulé : les jours restants seront faits au prochain passage.")
                     break
                 try:
-                    nom, contenu = _journal(ia, presse, youtube, jour, attente.lire(jour), maintenant)
+                    nom, contenu, places = _journal(ia, presse, youtube, jour, attente.lire(jour), maintenant, classements.lire(jour - timedelta(days=1)))
                 except (PlafondAtteint, anthropic.APIError):
                     raise
                 except Exception as e:  # propre à ce jour : les autres peuvent réussir
@@ -137,6 +146,7 @@ def _preparer_journaux(depot: DepotPcloud, modele: str, refaire: bool, donnees: 
                 depot.deposer(*fichier_index(faits, datetime.now(timezone.utc)))
                 etat.jours = faits
                 enregistrer(etat, chemin)
+                classements.garder(jour, places)
                 attente.retirer(jour)
                 journal.info("Journal du %s déposé.", jour)
         finally:
@@ -148,14 +158,18 @@ def _preparer_journaux(depot: DepotPcloud, modele: str, refaire: bool, donnees: 
         raise erreur
 
 
-def _journal(ia: IaClaude, presse: Presse, youtube: YouTube, jour: date, tendances: dict, maintenant: datetime) -> tuple[str, bytes]:
-    """(nom, contenu) du journal d'un jour, écrit comme si l'on était au plus tard à la fin du lendemain."""
+def _journal(
+    ia: IaClaude, presse: Presse, youtube: YouTube, jour: date, tendances: dict, maintenant: datetime, hier: dict[str, list[str]] | None,
+) -> tuple[str, bytes, dict[str, list[str]]]:
+    """(nom, contenu, classement) du journal d'un jour, écrit comme si l'on était au plus tard à la fin du lendemain."""
     lendemain = datetime.combine(jour + timedelta(days=2), datetime.min.time(), PARIS)
     edition = preparer(ia, presse, reunir(tendances), jour, min(maintenant, lendemain), youtube)
     if not edition.choisis():
         raise ErreurTendances("Aucune fiche n'a pu être écrite.")
     journal.info("Journal du %s : %d fiches France, %d Monde.", jour, len(edition.france()), len(edition.monde()))
-    return fichier_jour(edition, jour, len(tendances), maintenant)
+    if hier is not None:
+        comparer(ia, edition, hier)
+    return *fichier_jour(edition, jour, len(tendances), maintenant), classement(edition)
 
 
 def credit_epuise(e: Exception) -> bool:
@@ -167,12 +181,13 @@ def main() -> int:
     analyse.add_argument("--mode", choices=MODES, default="essai-tendances")
     analyse.add_argument("--modele", choices=sorted(TARIFS), default=MODELE)
     analyse.add_argument("--refaire", action="store_true", help="refait le journal du jour même s'il est déjà déposé")
+    analyse.add_argument("--programme", action="store_true", help="lancement automatique : ne fait rien avant 3 h, heure de Paris")
     analyse.add_argument("--recherche", default="", help="essai-youtube : sujets à chercher, séparés par des points-virgules")
     options = analyse.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
-        executer(options.mode, options.modele, options.refaire, recherche=options.recherche)
+        executer(options.mode, options.modele, options.refaire, recherche=options.recherche, programme=options.programme)
     except (ErreurConfiguration, ErreurDepot, ErreurTendances, ErreurIA, PlafondAtteint, anthropic.APIError) as e:
         if credit_epuise(e):
             journal.error("Le crédit Claude est épuisé. Une fois rechargé, les journaux en attente seront faits au prochain passage.")

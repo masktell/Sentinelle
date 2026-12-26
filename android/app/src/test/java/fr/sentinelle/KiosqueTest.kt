@@ -2,9 +2,13 @@ package fr.sentinelle
 
 import fr.sentinelle.donnees.Dossier
 import fr.sentinelle.donnees.ErreurPcloud
+import fr.sentinelle.donnees.FORMAT
+import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Kiosque
+import fr.sentinelle.donnees.Place
 import fr.sentinelle.donnees.Raison
 import fr.sentinelle.donnees.Rubrique
+import fr.sentinelle.donnees.Veille
 import fr.sentinelle.donnees.lieux
 import java.io.File
 import java.time.LocalDate
@@ -26,6 +30,14 @@ class FauxDossier(private val fichiers: Map<String, String>) : Dossier {
 }
 
 class KiosqueTest {
+    @Test
+    fun `l'evolution se lit en places gagnees ou perdues`() {
+        assertEquals(listOf("", "+3", "−2", "="), listOf(null, 5, 2, 4).zip(listOf(1, 2, 4, 4)) { hier, rang -> Place(rang, hier).signe })
+        val sans = FORMAT.decodeFromString<Journal>(journal("2026-12-23"))
+        assertEquals(emptyList<Place>(), sans.places(Rubrique.FRANCE))
+        assertEquals(listOf(Place(1, 2), Place(2, null)), sans.copy(veille = Veille(listOf(2, null), emptyList())).places(Rubrique.FRANCE))
+    }
+
     @get:Rule val temporaire = TemporaryFolder()
     private val kiosque by lazy { Kiosque(File(temporaire.root, "journaux")) }
     private val a = "2026-12-23_journal-aaaaaaaaaaaa.json"

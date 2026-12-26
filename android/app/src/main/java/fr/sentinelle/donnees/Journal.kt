@@ -42,9 +42,40 @@ data class Journal(
     val fiches: List<Fiche>,
     val france: List<Int>,
     val monde: List<Int>,
+    /** Nul si le journal de la veille manque. */
+    val veille: Veille? = null,
 ) {
     fun liste(rubrique: Rubrique): List<Fiche> =
         (if (rubrique == Rubrique.FRANCE) france else monde).mapNotNull(fiches::getOrNull)
+
+    /** La place de chaque sujet et son évolution ; vide si la veille est inconnue. */
+    fun places(rubrique: Rubrique): List<Place> {
+        val hier = veille?.let { if (rubrique == Rubrique.FRANCE) it.france else it.monde } ?: return emptyList()
+        return liste(rubrique).indices.map { Place(it + 1, hier.getOrNull(it)) }
+    }
+}
+
+/** Pour chaque sujet, dans l'ordre du journal, sa place de la veille dans la même liste ; nul s'il est nouveau. */
+@Serializable
+data class Veille(val france: List<Int?>, val monde: List<Int?>)
+
+data class Place(val rang: Int, val hier: Int?) {
+    /** « +2 » : deux places gagnées ; « = » : même place ; vide pour un nouveau sujet. */
+    val signe: String = when {
+        hier == null -> ""
+        hier > rang -> "+${hier - rang}"
+        hier < rang -> "−${rang - hier}"
+        else -> "="
+    }
+
+    val description: String = when {
+        hier == null -> "nouveau"
+        hier == rang -> "même place qu’hier"
+        hier > rang -> places(hier - rang, "gagnée")
+        else -> places(rang - hier, "perdue")
+    }
+
+    private fun places(nombre: Int, mot: String) = if (nombre > 1) "$nombre places ${mot}s" else "1 place $mot"
 }
 
 @Serializable

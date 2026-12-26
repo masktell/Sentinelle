@@ -56,7 +56,6 @@ class Sujet:
     nom: str
     volumes: dict[str, int] = field(default_factory=dict)  # pays -> volume
     requetes: list[str] = field(default_factory=list)
-    importance: int = 0  # 3 : sans doute majeur, 2 : peut-être important, 0 : pas repéré
 
     @property
     def total(self) -> int:
@@ -151,20 +150,13 @@ def a_classer(sujets: list[Sujet], nombre: int = 90) -> list[Sujet]:
     return sorted((s for s in sujets if FRANCE in s.volumes), key=lambda s: -s.volumes[FRANCE])[:nombre]
 
 
-def a_reperer(sujets: list[Sujet], par_pays: int = 10, nombre_monde: int = 150, nombre_communs: int = 40) -> list[Sujet]:
-    """Recherches où chercher un fait important à l'étranger, la mieux placée dans son pays d'abord.
+def a_classer_monde(sujets: list[Sujet], nombre: int = 120, nombre_communs: int = 40) -> list[Sujet]:
+    """Les recherches présentes dans le plus de pays, puis les plus fréquentes.
 
-    Chaque pays a ses places, pour qu'un petit pays ne disparaisse pas derrière les grands. S'y ajoutent les plus gros
-    volumes et les expressions communes à beaucoup de pays (« clint eastwood »), dont chaque formulation est rare.
+    S'y ajoutent les expressions communes à beaucoup de pays (« clint eastwood »), dont chaque formulation est rare.
     """
-    place: dict[int, int] = {}
-    par_volume = sorted(sujets, key=lambda s: -s.total)
-    for pays in {p for s in sujets for p in s.volumes if p != FRANCE}:
-        for i, s in enumerate(sorted((s for s in sujets if pays in s.volumes), key=lambda s: -s.volumes[pays])[:par_pays]):
-            place[id(s)] = min(place.get(id(s), i), i)
-    for s in par_volume[:nombre_monde]:
-        place.setdefault(id(s), par_pays)
-
+    etrangers = [s for s in sujets if s.volumes.keys() != {FRANCE}]
+    par_volume = sorted(etrangers, key=lambda s: -s.total)
     pays_de: dict[str, set[str]] = {}
     meilleur: dict[str, Sujet] = {}
     for s in par_volume:
@@ -172,7 +164,9 @@ def a_reperer(sujets: list[Sujet], par_pays: int = 10, nombre_monde: int = 150, 
             pays_de.setdefault(paire, set()).update(s.volumes)
             meilleur.setdefault(paire, s)
     communs = sorted((p for p in pays_de if len(pays_de[p]) >= PAYS_COMMUNS), key=lambda p: -len(pays_de[p]))
-    for paire in communs[:nombre_communs]:
-        place[id(meilleur[paire])] = 0
-    choisis = [s for s in par_volume if id(s) in place and s.volumes.keys() != {FRANCE}]
-    return sorted(choisis, key=lambda s: place[id(s)])
+    choisis = {id(s): s for s in (meilleur[p] for p in communs[:nombre_communs])}
+    for s in sorted(etrangers, key=lambda s: (-len(s.volumes), -s.total)):
+        if len(choisis) >= nombre:
+            break
+        choisis.setdefault(id(s), s)
+    return list(choisis.values())

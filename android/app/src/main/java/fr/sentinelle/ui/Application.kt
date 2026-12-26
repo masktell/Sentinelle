@@ -12,14 +12,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -37,7 +39,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -63,6 +67,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import fr.sentinelle.donnees.Fiche
 import fr.sentinelle.donnees.Journal
+import fr.sentinelle.donnees.Place
 import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.donnees.Video
 import fr.sentinelle.donnees.dateLongue
@@ -75,6 +80,9 @@ private val FORME_VIGNETTE = RoundedCornerShape(12.dp)
 private val MARGE = 20.dp
 /** Une grande photo ouvre la liste, puis revient tous les quatre sujets. */
 private const val RYTHME = 4
+private val HAUTEUR_BARRE = 56.dp
+private val NOUVEAU = Color(0xFF5B9DF5)
+private val DEJA_LA = Color(0xFF6B6B75)
 /** Les visages sont plutôt en haut d'une photo : on coupe surtout le bas. */
 private val CADRAGE = BiasAlignment(0f, -0.4f)
 
@@ -85,6 +93,8 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
     var rang by rememberSaveable { mutableIntStateOf(-1) }
     var reglages by rememberSaveable { mutableStateOf(false) }
     var calendrier by rememberSaveable { mutableStateOf(false) }
+    // Garde la place dans chaque liste pendant la lecture d'une fiche.
+    val listes = rememberSaveableStateHolder()
     val journal = etat.journal
     val place = etat.jours.indexOf(journal?.jour)
     val fiche = journal?.liste(rubrique)?.getOrNull(rang)
@@ -102,7 +112,7 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
                     EcranFiche(fiche, rubrique, fermer)
                 }
                 else -> EcranListe(
-                    etat, journal, rubrique, nouvelleVersion,
+                    etat, journal, rubrique, nouvelleVersion, listes,
                     onRubrique = { rubrique = it },
                     onAvant = etat.jours.getOrNull(place + 1)?.let { { modele.choisir(it) } },
                     onApres = etat.jours.getOrNull(place - 1)?.let { { modele.choisir(it) } },
@@ -119,7 +129,7 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
 
 @Composable
 fun EcranListe(
-    etat: Etat, journal: Journal?, rubrique: Rubrique, nouvelleVersion: String?, onRubrique: (Rubrique) -> Unit,
+    etat: Etat, journal: Journal?, rubrique: Rubrique, nouvelleVersion: String?, listes: SaveableStateHolder, onRubrique: (Rubrique) -> Unit,
     onAvant: (() -> Unit)?, onApres: (() -> Unit)?, onCalendrier: () -> Unit, onFiche: (Int) -> Unit, onActualiser: () -> Unit, onReglages: () -> Unit,
 ) = Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -154,18 +164,55 @@ fun EcranListe(
             if (etat.jours.isEmpty()) "Aucun journal pour l’instant." else "Ce journal est illisible. Touchez ↻ pour le reprendre.", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (journal != null && fiches.isEmpty()) Text(
-            "Aucun fait important repéré ce jour-là.", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            "Aucun sujet ce jour-là.", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val places = journal?.places(rubrique).orEmpty()
         // Une position par jour et par rubrique : on retrouve sa place en revenant d'une fiche.
-        val position = rememberSaveable(journal?.jour, rubrique, saver = LazyListState.Saver) { LazyListState() }
-        LazyColumn(Modifier.fillMaxSize(), position, contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
-            itemsIndexed(fiches) { i, fiche ->
-                val grande = i % RYTHME == 0
-                if (grande) GrandeCarte(fiche, rubrique) { onFiche(i) } else Ligne(fiche, rubrique) { onFiche(i) }
-                if (!grande && (i + 1) % RYTHME != 0 && i < fiches.lastIndex) HorizontalDivider(Modifier.padding(horizontal = MARGE))
+        if (fiches.isNotEmpty()) listes.SaveableStateProvider("${journal?.jour} $rubrique") {
+            LazyColumn(Modifier.fillMaxSize(), rememberLazyListState(), contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
+                if (places.isNotEmpty()) item { Classement(places, fiches, onFiche) }
+                itemsIndexed(fiches) { i, fiche ->
+                    val grande = i % RYTHME == 0
+                    if (grande) GrandeCarte(fiche, rubrique) { onFiche(i) } else Ligne(fiche, rubrique) { onFiche(i) }
+                    if (!grande && (i + 1) % RYTHME != 0 && i < fiches.lastIndex) HorizontalDivider(Modifier.padding(horizontal = MARGE))
+                }
             }
         }
     }
+}
+
+/** Une barre par sujet, de la première à la dernière place ; un appui ouvre la fiche. */
+@Composable
+private fun Classement(places: List<Place>, fiches: List<Fiche>, onFiche: (Int) -> Unit) = Column(
+    Modifier.padding(MARGE, 4.dp, MARGE, 12.dp).fillMaxWidth().panneau().padding(12.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+) {
+    Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Classement", Modifier.weight(1f).semantics { heading() }, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Legende("Nouveau", NOUVEAU)
+        Legende("Déjà là hier", DEJA_LA)
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        places.forEachIndexed { i, place ->
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClickLabel = "Ouvrir la fiche") { onFiche(i) }
+                    .clearAndSetSemantics { contentDescription = "${place.rang}. ${fiches[i].titre}, ${place.description}" },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(place.signe, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                Box(
+                    Modifier.width(16.dp).height(HAUTEUR_BARRE * (places.size - i) / places.size + 8.dp)
+                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (place.hier == null) NOUVEAU else DEJA_LA),
+                )
+                Text("${place.rang}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Legende(nom: String, couleur: Color) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(couleur))
+    Text(nom, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

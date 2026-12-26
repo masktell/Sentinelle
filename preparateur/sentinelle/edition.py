@@ -10,14 +10,13 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
 from .articles import Presse
-from .ia import ErreurIA, Ia
-from .redaction import Evenement, doublons, ecrire, regrouper, reperer
-from .tendances import FRANCE, Sujet, a_classer, a_reperer
+from .ia import ErreurIA, Ia, PlafondAtteint
+from .redaction import Evenement, doublons, ecrire, regrouper, suites
+from .tendances import FRANCE, Sujet, a_classer, a_classer_monde
 from .youtube import YouTube
 
 VERSION = 1
 FICHES = 10  # par liste
-IMPORTANCE_MONDE = 2  # note minimale d'un sujet « monde »
 TOURS = 6  # une fiche écartée est remplacée au tour suivant
 PARALLELE = 4
 LIEUX = 3  # pays nommés sur une fiche
@@ -30,15 +29,16 @@ class Edition:
     evenements: list[Evenement]
     ecartes: list[dict]
     fiches: dict[int, dict] = field(default_factory=dict)  # id(événement) -> fiche
+    veille: dict[str, list[int | None]] | None = None  # par liste, la place de chaque sujet la veille ; None : inconnue
 
     def france(self) -> list[Evenement]:
         return sorted((e for e in self.evenements if e.france), key=lambda e: -e.france)[:FICHES]
 
     def monde(self) -> list[Evenement]:
-        """Faits importants cherchés à l'étranger et absents de la liste France ; parfois moins de dix."""
+        """Sujets cherchés dans le plus de pays, puis le plus de fois, sans ceux de la liste France."""
         deja = {id(e) for e in self.france()}
-        retenus = (e for e in self.evenements if e.importance >= IMPORTANCE_MONDE and e.volumes.keys() != {FRANCE} and id(e) not in deja)
-        return sorted(retenus, key=lambda e: (-e.importance, -len(e.volumes), -e.total))[:FICHES]
+        retenus = (e for e in self.evenements if e.volumes.keys() != {FRANCE} and id(e) not in deja)
+        return sorted(retenus, key=lambda e: (-len(e.volumes), -e.total))[:FICHES]
 
     def choisis(self) -> list[Evenement]:
         return list({id(e): e for e in self.france() + self.monde()}.values())
@@ -53,7 +53,7 @@ class Edition:
 def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: datetime, youtube: YouTube | None = None) -> Edition:
     france = a_classer(tous)
     deja = {id(s) for s in france}
-    sujets = france + [s for s in reperer(ia, a_reperer(tous), jour) if id(s) not in deja]
+    sujets = france + [s for s in a_classer_monde(tous) if id(s) not in deja]
     soumis = {id(s) for s in sujets}
     evenements, ecartes = regrouper(ia, sujets, jour, [s for s in tous if id(s) not in soumis])
     edition = Edition(evenements, ecartes)
@@ -68,7 +68,6 @@ def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: 
             if isinstance(resultat, str):
                 edition.ecarter(e, resultat)
             else:
-                e.importance = resultat.pop("importance")
                 edition.fiches[id(e)] = resultat
         _fusionner(ia, edition)
     # Retirer un sujet en ferait monter un autre, sans fiche lui aussi : seuls restent les sujets écrits.
@@ -97,11 +96,11 @@ def _fiche(ia: Ia, presse: Presse, youtube: YouTube | None, e: Evenement, jour: 
     video = videos[fiche["video"] - 1] if 1 <= fiche["video"] <= len(videos) else None
     photo = presse.photo(utiles) or (video and {"url": video.vignette, "site": "YouTube"})
     journal.info(
-        "Écrite : %s (importance %d, %d article(s) lu(s), %d utile(s), %s, %s).", fiche["titre"], fiche["importance"], len(articles), len(utiles),
+        "Écrite : %s (%d article(s) lu(s), %d utile(s), %s, %s).", fiche["titre"], len(articles), len(utiles),
         "photo" if photo else "sans photo", f"vidéo de {video.duree} s « {video.titre} »" if video else f"aucune des {len(videos)} vidéo(s)",
     )
     return {
-        "importance": fiche["importance"], "categorie": fiche["categorie"], "titre": fiche["titre"].strip(), "en_bref": fiche["en_bref"].strip(),
+        "categorie": fiche["categorie"], "titre": fiche["titre"].strip(), "en_bref": fiche["en_bref"].strip(),
         "pourquoi": fiche["pourquoi"].strip(), "article": [p.strip() for p in fiche["article"] if p.strip()],
         "lieux": _lieux(fiche["lieux"]),
         "sources": [{"site": a.site, "titre": a.titre, "url": a.url} for a in utiles],
@@ -134,6 +133,28 @@ def _fusionner(ia: Ia, edition: Edition) -> None:
             journal.info("Réunis : « %s » et « %s ».", garde.nom, autre.nom)
 
 
+def classement(edition: Edition) -> dict[str, list[str]]:
+    """Titre et résumé des sujets de chaque liste, dans l'ordre : de quoi les reconnaître le lendemain."""
+    def resumer(liste: list[Evenement]) -> list[str]:
+        return [f"{edition.fiches[id(e)]['titre']} — {edition.fiches[id(e)]['en_bref']}" for e in liste]
+
+    return {"france": resumer(edition.france()), "monde": resumer(edition.monde())}
+
+
+def comparer(ia: Ia, edition: Edition, hier: dict[str, list[str]]) -> None:
+    """Note la place que chaque sujet avait la veille dans la même liste. Le journal paraît même sans cette comparaison."""
+    aujourdhui = classement(edition)
+    try:
+        veille = {}
+        for liste, resumes in aujourdhui.items():
+            liens = suites(ia, hier[liste], resumes)
+            veille[liste] = [liens[i] + 1 if i in liens else None for i in range(len(resumes))]
+    except (ErreurIA, PlafondAtteint) as erreur:
+        journal.warning("Comparaison avec la veille impossible : %s.", erreur)
+        return
+    edition.veille = veille
+
+
 # --- Fichiers pour l'application --------------------------------------------
 
 
@@ -157,7 +178,7 @@ def fichier_jour(edition: Edition, jour: date, pays_lus: int, maintenant: dateti
         "pays_lus": pays_lus, "fiches": fiches,
         "france": [numeros[id(e)] for e in edition.france()], "monde": [numeros[id(e)] for e in edition.monde()],
         "ecartes": sorted(edition.ecartes, key=lambda x: -x["volume"]),
-    })
+    } | ({"veille": edition.veille} if edition.veille else {}))
     return f"{jour.isoformat()}_journal-{hashlib.sha256(contenu).hexdigest()[:12]}.json", contenu
 
 

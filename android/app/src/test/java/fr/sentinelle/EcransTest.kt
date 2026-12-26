@@ -118,6 +118,33 @@ class EcransTest {
     }
 
     @Test
+    fun `au retour d'une fiche, chaque liste est la ou on l'avait laissee`() {
+        ouvrir()
+        val (france, monde) = Rubrique.entries.map { exemple.liste(it)[7].titre }
+        for (titre in listOf(france, monde)) {
+            ecran.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(titre))
+            ecran.onNodeWithText(titre).performClick()
+            ecran.onNodeWithText("Pourquoi on en parle").assertExists()
+            ecran.onNodeWithContentDescription("Retour").performClick()
+            ecran.onNodeWithText(titre).assertIsDisplayed()
+            ecran.onNodeWithText(if (titre == france) "Monde" else "France").performClick()
+        }
+        ecran.onNodeWithText(france).assertIsDisplayed()
+    }
+
+    @Test
+    fun `le classement montre les nouveaux sujets et ouvre leur fiche`() {
+        ouvrir()
+        val titres = exemple.liste(Rubrique.FRANCE).map { it.titre }
+        ecran.onNodeWithContentDescription("1. ${titres[0]}, nouveau").assertIsDisplayed()
+        ecran.onNodeWithContentDescription("2. ${titres[1]}, 1 place perdue").assertIsDisplayed()
+        ecran.onNodeWithContentDescription("8. ${titres[7]}, même place qu’hier").assertIsDisplayed()
+        ecran.onNodeWithContentDescription("3. ${titres[2]}, 2 places gagnées").performClick()
+        ecran.onNodeWithText("Pourquoi on en parle").assertExists()
+        ecran.onNodeWithText(titres[2]).assertExists()
+    }
+
+    @Test
     fun `la video se lit dans la fiche, et son titre ouvre le site`() {
         val ouverts = mutableListOf<String>()
         val liens = object : UriHandler { override fun openUri(uri: String) { ouverts += uri } }
