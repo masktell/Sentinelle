@@ -31,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -384,8 +385,31 @@ fun EcranReglages(onLien: (String) -> String?, onRetour: () -> Unit) {
                 isError = erreur != null, supportingText = erreur?.let { { Text(it) } },
             )
             Button({ erreur = onLien(texte); if (erreur == null) onRetour() }, enabled = texte.isNotBlank()) { Text("Enregistrer") }
+            Credits()
         }
     }
+}
+
+private const val LIEN_GITHUB = "https://github.com/masktell"
+private const val LIEN_CAFE = "https://buymeacoffee.com/masktell"
+private val SOUTIEN = listOf(
+    "Sentinelle est gratuite et sans publicité. Mais il faut bien que quelqu’un regarde ce que toute la planète tape sur Google, lise la presse dans toutes les langues et vous raconte l’essentiel !",
+    "Ce quelqu’un, c’est une intelligence artificielle. Elle lit toute la nuit sans jamais se plaindre, mais elle se fait payer : environ 5 centimes par journal, de ma poche.",
+    "Avec 1 € par mois, moins qu’un café au comptoir, vous lui offrez une vingtaine de journaux. Franchement, c’est une affaire. Merci ! ☕",
+)
+
+@Composable
+private fun Credits() {
+    val discret = MaterialTheme.colorScheme.onSurfaceVariant
+    Text("Crédits", Modifier.padding(top = 24.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Text("Fait par masktell", style = MaterialTheme.typography.titleMedium)
+    OutlinedButton(ouvrirLien(LIEN_GITHUB), Modifier.fillMaxWidth()) { Text("github.com/masktell") }
+    for (paragraphe in SOUTIEN) Text(paragraphe, style = MaterialTheme.typography.bodyMedium, color = discret)
+    Button(ouvrirLien(LIEN_CAFE), Modifier.fillMaxWidth()) { Text("M’offrir un café avec Buy Me a Coffee") }
+    Text(
+        "Recherches : Google Trends et Baidu. Les articles, photos et vidéos appartiennent aux médias cités dans chaque fiche.",
+        style = MaterialTheme.typography.bodySmall, color = discret,
+    )
 }
 
 // --- Éléments communs -------------------------------------------------------

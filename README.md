@@ -31,3 +31,7 @@ Quand une nouvelle version existe, un bandeau orange s'affiche en haut de l'accu
 4. Dans l'application : Réglages, coller le lien de lecture.
 
 Le fonctionnement détaillé est dans le [guide technique](docs/technique.md).
+
+## Soutenir le projet
+
+Sentinelle est gratuite et sans publicité. Chaque journal coûte environ 5 centimes d'intelligence artificielle. Pour aider : [m'offrir un café sur Buy Me a Coffee](https://buymeacoffee.com/masktell). Le lien est aussi dans l'application, en bas des réglages.

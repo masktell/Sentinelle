@@ -45,6 +45,7 @@ import fr.sentinelle.ui.Application
 import fr.sentinelle.ui.BandeauVersion
 import fr.sentinelle.ui.Calendrier
 import fr.sentinelle.ui.EcranFiche
+import fr.sentinelle.ui.EcranReglages
 import fr.sentinelle.ui.JournalViewModel
 import fr.sentinelle.ui.Reglages
 import fr.sentinelle.ui.ThemeSentinelle
@@ -282,6 +283,17 @@ class EcransTest {
         ecran.onNodeWithText("Journal du 2026-12-23").assertExists()
         ecran.onNodeWithContentDescription("Retour").performClick()
         ecran.onNodeWithText("Journal du 2026-12-24").assertIsDisplayed()
+    }
+
+    @Test
+    fun `les credits menent a github et a buy me a coffee`() {
+        val ouverts = mutableListOf<String>()
+        val liens = object : UriHandler { override fun openUri(uri: String) { ouverts += uri } }
+        ecran.setContent { ThemeSentinelle { CompositionLocalProvider(LocalUriHandler provides liens) { EcranReglages({ null }) {} } } }
+        ecran.onNodeWithText("github.com/masktell").performScrollTo().performClick()
+        ecran.onNodeWithText("M’offrir un café avec Buy Me a Coffee").performScrollTo().performClick()
+        assertEquals(listOf("https://github.com/masktell", "https://buymeacoffee.com/masktell"), ouverts)
+        capturer("10-credits")
     }
 
     @Test

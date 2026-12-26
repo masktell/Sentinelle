@@ -11,8 +11,8 @@ android {
         applicationId = "fr.sentinelle"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.12"
+        versionCode = 13
+        versionName = "0.13"
     }
     // Toujours la même clé, sinon le téléphone refuse la mise à jour. Elle reste sur le PC.
     buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
