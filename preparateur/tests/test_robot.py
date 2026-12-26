@@ -490,6 +490,19 @@ def test_le_monde_est_classe_par_habitant_sans_la_liste_france():
     assert monde(FausseIa(), *sujets) == (["b", "c", "d"], ["trêve"])
 
 
+def test_les_recherches_faites_en_france_ne_comptent_pas_dans_le_monde():
+    # « b » serait premier avec ses recherches françaises ; « présidentielle » parle de la France et reste, cherchée ailleurs.
+    b, presidentielle = tete("b", {"FR": 60_000, "FI": 10}), tete("présidentielle", {"BE": 5000})
+    assert tendances.a_classer_monde([b, presidentielle]) == [presidentielle, b]
+    en_tete = [Sujet(f"s{i}", {"FR": 100_000 + i}) for i in range(10)]
+    e = edition.preparer(FausseIa(), FaussePresse(), [*en_tete, b, presidentielle], JOUR, MAINTENANT)
+    assert [x.nom for x in e.monde()] == ["présidentielle", "b"]
+    contenu = json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])
+    dernier = contenu["fiches"][contenu["monde"][1]]
+    assert (dernier["volume_monde"], dernier["pays"]) == (10, ["FI"])
+    assert contenu["fiches"][contenu["france"][0]]["pays"] == ["FR"]
+
+
 def test_un_sujet_hors_du_top_10_francais_reste_dans_le_monde():
     dans_les_deux = Sujet("noël", {"FR": 1, "US": 5, "GB": 5}, {"US": 5, "GB": 5})
     liste_monde, liste_france = monde(FausseIa(), *sujets_france(10), dans_les_deux)

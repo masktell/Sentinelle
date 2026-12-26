@@ -78,9 +78,14 @@ def total(volumes: dict[str, int]) -> int:
     return sum(v for pays, v in volumes.items() if pays != baidu.CHINE)
 
 
+def hors_france(volumes: dict[str, int]) -> dict[str, int]:
+    """Les recherches faites à l'étranger, seules à compter pour « Monde »."""
+    return {pays: v for pays, v in volumes.items() if pays != FRANCE}
+
+
 def par_habitant(tete: dict[str, int]) -> float:
-    """Recherches par million d'habitants, additionnées sur tous les pays : un petit pays pèse autant qu'un grand."""
-    return sum(v / HABITANTS[pays] for pays, v in tete.items())
+    """Recherches par million d'habitants, additionnées sur tous les pays sauf la France : un petit pays pèse autant qu'un grand."""
+    return sum(v / HABITANTS[pays] for pays, v in hors_france(tete).items())
 
 
 class _SansRedirection(urllib.request.HTTPRedirectHandler):
@@ -197,21 +202,21 @@ def a_classer(sujets: list[Sujet], nombre: int = 90) -> list[Sujet]:
 
 
 def a_classer_monde(sujets: list[Sujet], nombre: int = 120, nombre_communs: int = 40) -> list[Sujet]:
-    """Les recherches les plus fréquentes par habitant, parmi les 10 premières de chaque pays.
+    """Les recherches les plus fréquentes par habitant, parmi les 10 premières de chaque pays étranger.
 
     S'y ajoutent les expressions communes à beaucoup de pays (« clint eastwood »), dont chaque formulation est rare.
     """
-    etrangers = [s for s in sujets if s.volumes.keys() != {FRANCE}]
-    par_volume = sorted(etrangers, key=lambda s: -s.total)
+    etrangers = [s for s in sujets if hors_france(s.volumes)]
+    par_volume = sorted(etrangers, key=lambda s: -total(hors_france(s.volumes)))
     pays_de: dict[str, set[str]] = {}
     meilleur: dict[str, Sujet] = {}
     for s in par_volume:
         for paire in _paires(s.nom):
-            pays_de.setdefault(paire, set()).update(s.volumes)
+            pays_de.setdefault(paire, set()).update(hors_france(s.volumes))
             meilleur.setdefault(paire, s)
     communs = sorted((p for p in pays_de if len(pays_de[p]) >= PAYS_COMMUNS), key=lambda p: -len(pays_de[p]))
     choisis = {id(s): s for s in (meilleur[p] for p in communs[:nombre_communs])}
-    for s in sorted((s for s in etrangers if s.tete), key=lambda s: -s.par_habitant):
+    for s in sorted((s for s in etrangers if hors_france(s.tete)), key=lambda s: -s.par_habitant):
         if len(choisis) >= nombre:
             break
         choisis.setdefault(id(s), s)

@@ -35,7 +35,7 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 ## Les règles
 
-**Classement.** France : volume de recherches en France. Monde : recherches par habitant. Pour chaque pays, le robot prend les 10 recherches les plus fréquentes et divise leur volume par le nombre d'habitants (`population.py`), puis additionne tous les pays. Un petit pays pèse ainsi autant qu'un grand. Les événements de la liste France sont retirés, et les 10 premiers sont gardés. Un sujet cherché en France mais hors de ses dix premiers peut donc être dans « Monde ».
+**Classement.** France : volume de recherches en France. Monde : recherches par habitant faites hors de France. Pour chaque pays étranger, le robot prend les 10 recherches les plus fréquentes et divise leur volume par le nombre d'habitants (`population.py`), puis additionne tous les pays. Un petit pays pèse ainsi autant qu'un grand. Les événements de la liste France sont retirés, et les 10 premiers sont gardés. Un sujet qui parle de la France est dans « Monde » s'il est assez cherché à l'étranger.
 
 **Comparaison avec la veille.** Une fois les fiches écrites, l'IA rapproche les titres du jour de ceux de la veille, chaque liste à part. Le journal reçoit `veille` : la place de chaque sujet la veille dans la même liste, ou `null`. L'application en tire la pastille au coin des articles : « New » en bleu pour un sujet absent de cette liste la veille, places gagnées en vert, perdues en rouge, « = » en gris. Sans classement de la veille, ou si la comparaison échoue, `veille` est absent et aucune pastille ne s'affiche.
 
@@ -43,7 +43,7 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 **Langue.** Le robot mesure la part de petits mots français dans chaque fiche. Une fiche écrite dans une autre langue est refaite ; si elle ne l'est toujours pas en français, le sujet suivant prend sa place.
 
-**Lieux et ampleur.** L'IA donne les pays où le fait se passe, trois au plus (`lieux`). Une carte de « Monde » les affiche à côté de la catégorie, et en dessous le total des recherches (`volume_monde`), calculé sur les 100 premières recherches de chaque pays, et sur toutes celles de la France. La liste des pays est dans le volet « Recherches et pays ».
+**Lieux et ampleur.** L'IA donne les pays où le fait se passe, trois au plus (`lieux`). Une carte de « Monde » les affiche à côté de la catégorie, et en dessous le total des recherches (`volume_monde`), calculé sur les 100 premières recherches de chaque pays étranger. La liste des pays est dans le volet « Recherches et pays ».
 
 **Regroupement.** L'IA reçoit 210 recherches au plus : les 90 plus fréquentes en France et 120 du monde, c'est-à-dire les plus fréquentes par habitant et les expressions communes à beaucoup de pays (« clint eastwood »). Pour chaque événement, elle donne des mots-clés ; le robot y rattache ensuite les formulations trop rares pour lui avoir été soumises. Après la rédaction, une seconde vérification réunit les fiches qui racontent la même histoire.
 

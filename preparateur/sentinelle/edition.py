@@ -12,7 +12,7 @@ from datetime import date, datetime, timezone
 from .articles import Presse
 from .ia import ErreurIA, Ia, PlafondAtteint
 from .redaction import Evenement, doublons, ecrire, regrouper, suites
-from .tendances import FRANCE, Sujet, a_classer, a_classer_monde
+from .tendances import Sujet, a_classer, a_classer_monde, hors_france, total
 from .youtube import YouTube
 
 VERSION = 1
@@ -35,9 +35,9 @@ class Edition:
         return sorted((e for e in self.evenements if e.france), key=lambda e: -e.france)[:FICHES]
 
     def monde(self) -> list[Evenement]:
-        """Sujets les plus cherchés par habitant, tous pays additionnés, sans ceux de la liste France."""
+        """Sujets les plus cherchés par habitant à l'étranger, tous pays additionnés, sans ceux de la liste France."""
         deja = {id(e) for e in self.france()}
-        retenus = (e for e in self.evenements if e.tete.keys() - {FRANCE} and id(e) not in deja)
+        retenus = (e for e in self.evenements if hors_france(e.tete) and id(e) not in deja)
         return sorted(retenus, key=lambda e: -e.par_habitant)[:FICHES]
 
     def choisis(self) -> list[Evenement]:
@@ -171,13 +171,15 @@ def en_json(donnees: dict) -> bytes:
 def fichier_jour(edition: Edition, jour: date, pays_lus: int, maintenant: datetime) -> tuple[str, bytes]:
     """(nom, contenu) du journal. Le nom contient une empreinte : un fichier n'est jamais modifié."""
     numeros, fiches = {}, []
+    monde = {id(e) for e in edition.monde()}
     for i, e in enumerate(edition.choisis()):
         numeros[id(e)] = i
+        volumes = hors_france(e.volumes) if id(e) in monde else e.volumes
         fiches.append(edition.fiches[id(e)] | {
             "recherches": e.recherches[:8],
             "volume_france": e.france,
-            "volume_monde": e.total,
-            "pays": sorted(e.volumes, key=lambda p: (-e.volumes[p], p)),
+            "volume_monde": total(volumes),
+            "pays": sorted(volumes, key=lambda p: (-volumes[p], p)),
         })
     contenu = en_json({
         "version": VERSION, "jour": jour.isoformat(), "genere_le": f"{maintenant.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
