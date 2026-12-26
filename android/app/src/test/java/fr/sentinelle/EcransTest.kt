@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -137,15 +138,19 @@ class EcransTest {
     }
 
     @Test
-    fun `le classement montre les nouveaux sujets et ouvre leur fiche`() {
+    fun `un sujet deja la la veille porte ses places gagnees ou perdues`() {
         ouvrir()
-        val titres = exemple.liste(Rubrique.FRANCE).map { it.titre }
-        ecran.onNodeWithContentDescription("1. ${titres[0]}, nouveau").assertIsDisplayed()
-        ecran.onNodeWithContentDescription("2. ${titres[1]}, 1 place perdue").assertIsDisplayed()
-        ecran.onNodeWithContentDescription("8. ${titres[7]}, même place qu’hier").assertIsDisplayed()
-        ecran.onNodeWithContentDescription("3. ${titres[2]}, 2 places gagnées").performClick()
-        ecran.onNodeWithText("Pourquoi on en parle").assertExists()
-        ecran.onNodeWithText(titres[2]).assertExists()
+        fun voir(rubrique: Rubrique, i: Int, signe: String, description: String) {
+            val titre = exemple.liste(rubrique)[i].titre
+            ecran.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(titre))
+            ecran.onNode(hasText(titre) and hasText(signe) and hasContentDescription(description)).assertExists()
+        }
+        ecran.onNode(hasText(exemple.liste(Rubrique.FRANCE)[0].titre) and hasContentDescription("hier", substring = true)).assertDoesNotExist()
+        voir(Rubrique.FRANCE, 1, "−1", "1 place de moins qu’hier")
+        voir(Rubrique.FRANCE, 2, "+2", "2 places de mieux qu’hier")
+        voir(Rubrique.FRANCE, 7, "=", "même place qu’hier")
+        ecran.onNode(hasText("Monde") and isSelectable()).performClick()
+        voir(Rubrique.MONDE, 0, "+2", "2 places de mieux qu’hier")
     }
 
     @Test

@@ -5,7 +5,6 @@ import fr.sentinelle.donnees.ErreurPcloud
 import fr.sentinelle.donnees.FORMAT
 import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Kiosque
-import fr.sentinelle.donnees.Place
 import fr.sentinelle.donnees.Raison
 import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.donnees.Veille
@@ -30,13 +29,12 @@ class FauxDossier(private val fichiers: Map<String, String>) : Dossier {
 
 class KiosqueTest {
     @Test
-    fun `l'evolution se lit en places gagnees ou perdues`() {
-        assertEquals(listOf("", "+3", "−2", "="), listOf(null, 5, 2, 4).zip(listOf(1, 2, 4, 4)) { hier, rang -> Place(rang, hier).signe })
+    fun `l'evolution compte les places gagnees ou perdues depuis la veille`() {
         val sans = FORMAT.decodeFromString<Journal>(journal("2026-12-23"))
-        assertEquals(emptyList<Place>(), sans.places(Rubrique.FRANCE))
-        val passe = FORMAT.decodeFromString<Veille>("""{"france":[null,null],"monde":[],"ailleurs":{"france":[true,false],"monde":[]}}""")
-        assertEquals(listOf(false to "", true to ""), sans.copy(veille = passe).places(Rubrique.FRANCE).map { it.nouveau to it.signe })
-        assertEquals(listOf(Place(1, 2), Place(2, null)), sans.copy(veille = Veille(listOf(2, null), emptyList())).places(Rubrique.FRANCE))
+        assertNull(sans.evolution(Rubrique.FRANCE, 0))
+        val avec = sans.copy(veille = Veille(listOf(3, null, 1, 4), listOf(1)))
+        assertEquals(listOf(2, null, -2, 0, null), (0..4).map { avec.evolution(Rubrique.FRANCE, it) })
+        assertEquals(0, avec.evolution(Rubrique.MONDE, 0))
     }
 
     @get:Rule val temporaire = TemporaryFolder()

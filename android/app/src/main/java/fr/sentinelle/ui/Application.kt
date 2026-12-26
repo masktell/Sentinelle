@@ -13,12 +13,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -68,21 +66,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import fr.sentinelle.donnees.Fiche
 import fr.sentinelle.donnees.Journal
-import fr.sentinelle.donnees.Place
 import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.donnees.Video
 import fr.sentinelle.donnees.dateLongue
 import fr.sentinelle.donnees.nomPays
 import fr.sentinelle.donnees.volume
+import kotlin.math.abs
 
 private val FORME = RoundedCornerShape(16.dp)
 private val FORME_VIGNETTE = RoundedCornerShape(12.dp)
 private val MARGE = 20.dp
 /** Une grande photo ouvre la liste, puis revient tous les quatre sujets. */
 private const val RYTHME = 4
-private val HAUTEUR_BARRE = 56.dp
-private val NOUVEAU = Color(0xFF5B9DF5)
-private val DEJA_LA = Color(0xFF6B6B75)
+private val HAUSSE = Color(0xFF1B8743)
+private val BAISSE = Color(0xFFC93434)
+private val STABLE = Color(0xFF55555E)
 /** Les visages sont plutôt en haut d'une photo : on coupe surtout le bas. */
 private val CADRAGE = BiasAlignment(0f, -0.4f)
 
@@ -166,14 +164,13 @@ fun EcranListe(
         if (journal != null && fiches.isEmpty()) Text(
             "Aucun sujet ce jour-là.", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        val places = journal?.places(rubrique).orEmpty()
         // Une position par jour et par rubrique : on retrouve sa place en revenant d'une fiche.
         if (fiches.isNotEmpty()) listes.SaveableStateProvider("${journal?.jour} $rubrique") {
             LazyColumn(Modifier.fillMaxSize(), rememberLazyListState(), contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
-                if (places.isNotEmpty()) item { Classement(places, fiches, onFiche) }
                 itemsIndexed(fiches) { i, fiche ->
                     val grande = i % RYTHME == 0
-                    if (grande) GrandeCarte(fiche, rubrique) { onFiche(i) } else Ligne(fiche, rubrique) { onFiche(i) }
+                    val evolution = journal?.evolution(rubrique, i)
+                    if (grande) GrandeCarte(fiche, rubrique, evolution) { onFiche(i) } else Ligne(fiche, rubrique, evolution) { onFiche(i) }
                     if (!grande && (i + 1) % RYTHME != 0 && i < fiches.lastIndex) HorizontalDivider(Modifier.padding(horizontal = MARGE))
                 }
             }
@@ -181,52 +178,21 @@ fun EcranListe(
     }
 }
 
-/** Une barre par sujet, de la première à la dernière place ; un appui ouvre la fiche. */
 @Composable
-private fun Classement(places: List<Place>, fiches: List<Fiche>, onFiche: (Int) -> Unit) = Column(
-    Modifier.padding(MARGE, 4.dp, MARGE, 12.dp).fillMaxWidth().panneau().padding(12.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
-) {
-    Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Classement", Modifier.weight(1f).semantics { heading() }, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Legende("Nouveau", NOUVEAU)
-        Legende("Déjà là hier", DEJA_LA)
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-        places.forEachIndexed { i, place ->
-            Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClickLabel = "Ouvrir la fiche") { onFiche(i) }
-                    .clearAndSetSemantics { contentDescription = "${place.rang}. ${fiches[i].titre}, ${place.description}" },
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(place.signe, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                Box(
-                    Modifier.width(16.dp).height(HAUTEUR_BARRE * (places.size - i) / places.size + 8.dp)
-                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (place.nouveau) NOUVEAU else DEJA_LA),
-                )
-                Text("${place.rang}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Legende(nom: String, couleur: Color) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(couleur))
-    Text(nom, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-private fun GrandeCarte(fiche: Fiche, rubrique: Rubrique, onClic: () -> Unit) = Column(
+private fun GrandeCarte(fiche: Fiche, rubrique: Rubrique, evolution: Int?, onClic: () -> Unit) = Column(
     Modifier.fillMaxWidth().clickable(onClick = onClic).semantics(mergeDescendants = true) {}.padding(MARGE, 12.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
-    Photo(fiche, Modifier.padding(bottom = 4.dp).fillMaxWidth().aspectRatio(16f / 10f).clip(FORME), 52.dp)
+    Box(Modifier.padding(bottom = 4.dp)) {
+        Photo(fiche, Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(FORME), 52.dp)
+        if (evolution != null) Pastille(evolution, Modifier.align(Alignment.TopEnd).padding(12.dp), 17)
+    }
     Repere(fiche, rubrique)
     Text(fiche.titre, fontSize = 25.sp, lineHeight = 31.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
-private fun Ligne(fiche: Fiche, rubrique: Rubrique, onClic: () -> Unit) = Row(
+private fun Ligne(fiche: Fiche, rubrique: Rubrique, evolution: Int?, onClic: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(onClick = onClic).semantics(mergeDescendants = true) {}.padding(MARGE, 16.dp),
     horizontalArrangement = Arrangement.spacedBy(16.dp),
 ) {
@@ -234,7 +200,26 @@ private fun Ligne(fiche: Fiche, rubrique: Rubrique, onClic: () -> Unit) = Row(
         Repere(fiche, rubrique)
         Text(fiche.titre, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
     }
-    Photo(fiche, Modifier.size(104.dp).clip(FORME_VIGNETTE), 32.dp)
+    Box {
+        Photo(fiche, Modifier.size(104.dp).clip(FORME_VIGNETTE), 32.dp)
+        if (evolution != null) Pastille(evolution, Modifier.align(Alignment.TopEnd).padding(6.dp), 13)
+    }
+}
+
+/** Au coin d'un sujet déjà là la veille : « +2 » en vert, « −1 » en rouge, « = » en gris à la même place. */
+@Composable
+private fun Pastille(evolution: Int, modifier: Modifier, taille: Int) {
+    val nombre = abs(evolution)
+    val places = if (nombre > 1) "$nombre places" else "1 place"
+    val (signe, couleur, description) = when {
+        evolution > 0 -> Triple("+$nombre", HAUSSE, "$places de mieux qu’hier")
+        evolution < 0 -> Triple("−$nombre", BAISSE, "$places de moins qu’hier")
+        else -> Triple("=", STABLE, "même place qu’hier")
+    }
+    Text(
+        signe, modifier.clip(CircleShape).background(couleur).padding((taille * 0.6f).dp, (taille * 0.2f).dp).semantics { contentDescription = description },
+        fontSize = taille.sp, lineHeight = (taille * 1.3f).sp, fontWeight = FontWeight.Bold, color = Color.White,
+    )
 }
 
 /** Genre et recherches en France ; pour le monde, où l'événement se passe, puis en dessous les recherches de tous les pays. */
