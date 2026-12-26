@@ -11,8 +11,8 @@ from datetime import date, datetime, timezone
 
 from .articles import Presse
 from .ia import ErreurIA, Ia, PlafondAtteint
-from .redaction import Evenement, doublons, ecrire, regrouper, sans_preuve, suites
-from .tendances import Sujet, a_classer, a_classer_monde, hors_france, total
+from .redaction import Evenement, doublons, ecrire, enqueter, piste, regrouper, sans_preuve, suites
+from .tendances import FRANCE, Sujet, a_classer, a_classer_monde, hors_france, total
 from .youtube import YouTube
 
 VERSION = 1
@@ -64,12 +64,21 @@ def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: 
             break
         with ThreadPoolExecutor(PARALLELE) as equipe:
             resultats = list(equipe.map(lambda e: _fiche(ia, presse, youtube, e, jour, maintenant), a_ecrire))
-        for e, resultat in zip(a_ecrire, resultats):
-            if isinstance(resultat, str):
-                edition.ecarter(e, resultat)
+            premiers = {id(e): r for e, r in zip(a_ecrire, resultats)}
+            refus = {id(e): r for e, r in zip(a_ecrire, resultats) if isinstance(r, str)}
+            refus |= _sans_preuve(ia, [(e, r) for e, r in zip(a_ecrire, resultats) if isinstance(r, dict)], jour)
+            en_france = {id(e) for e in edition.france()}
+            a_revoir = [e for e in a_ecrire if id(e) in refus]
+            seconds = dict(zip(map(id, a_revoir), equipe.map(
+                lambda e: _seconde_enquete(ia, presse, youtube, e, id(e) in en_france, refus[id(e)], jour, maintenant), a_revoir,
+            )))
+        for e in a_ecrire:
+            # Un sujet est dans les tendances pour une raison : sans meilleure explication, la première fiche reste.
+            choisie = next((r for r in (seconds.get(id(e)), premiers[id(e)]) if isinstance(r, dict)), None)
+            if choisie is None:
+                edition.ecarter(e, premiers[id(e)])
             else:
-                edition.fiches[id(e)] = resultat
-        _verifier(ia, edition, [e for e in a_ecrire if id(e) in edition.fiches], jour)
+                edition.fiches[id(e)] = choisie
         _fusionner(ia, edition)
     # Retirer un sujet en ferait monter un autre, sans fiche lui aussi : seuls restent les sujets écrits.
     for e in [e for e in edition.choisis() if id(e) not in edition.fiches]:
@@ -78,16 +87,19 @@ def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: 
     return edition
 
 
-def _fiche(ia: Ia, presse: Presse, youtube: YouTube | None, e: Evenement, jour: date, maintenant: datetime) -> dict | str:
+def _fiche(
+    ia: Ia, presse: Presse, youtube: YouTube | None, e: Evenement, jour: date, maintenant: datetime, recherches: list | None = None, piste: str = "",
+) -> dict | str:
     """La fiche, ou la raison pour laquelle il n'y en a pas."""
-    articles = presse.lire(e.requetes, maintenant)
+    recherches = recherches or e.requetes
+    articles = presse.lire(recherches, maintenant)
     if not articles:
         return "aucun article lisible"
     videos = []
     if youtube is not None:
-        videos = youtube.proposer(e.requetes[0][0], [n for a in articles for n in a.videos], maintenant)
+        videos = youtube.proposer(recherches[0][0], [n for a in articles for n in a.videos], maintenant)
     try:
-        fiche = ecrire(ia, e, articles, jour, videos)
+        fiche = ecrire(ia, e, articles, jour, videos, piste)
     except ErreurIA as erreur:
         journal.warning("Fiche « %s » impossible : %s.", e.nom, erreur)
         return "fiche inutilisable"
@@ -122,25 +134,37 @@ def _lieux(codes: list[str]) -> list[str]:
     return list(dict.fromkeys("GB" if c == "UK" else c for c in propres if re.fullmatch("[A-Z]{2}", c)))[:LIEUX]
 
 
-def _verifier(ia: Ia, edition: Edition, ecrits: list[Evenement], jour: date) -> None:
-    """Écarte les sujets dont rien ne prouve le lien entre les mots tapés et l'événement raconté."""
+def _sans_preuve(ia: Ia, ecrits: list[tuple[Evenement, dict]], jour: date) -> dict[int, str]:
+    """id(événement) -> l'article refusé et ce qui manque, quand rien ne prouve le lien avec les mots tapés."""
     try:
-        manques = sans_preuve(ia, [(e, _resume(edition, e)) for e in ecrits], jour)
+        manques = sans_preuve(ia, [(e, _resume(fiche)) for e, fiche in ecrits], jour)
     except ErreurIA as erreur:
         journal.warning("Vérification des liens impossible : %s.", erreur)
-        return
-    for i, manque in manques.items():
-        edition.ecarter(ecrits[i], f"lien non prouvé : {manque}")
+        return {}
+    return {id(ecrits[i][0]): f"{ecrits[i][1]['titre']} ({manque})" for i, manque in manques.items()}
 
 
-def _resume(edition: Edition, e: Evenement) -> str:
-    return f"{edition.fiches[id(e)]['titre']} — {edition.fiches[id(e)]['en_bref']}"
+def _seconde_enquete(
+    ia: Ia, presse: Presse, youtube: YouTube | None, e: Evenement, en_france: bool, refuse: str, jour: date, maintenant: datetime,
+) -> dict | str:
+    """Cherche pourquoi le mot a grimpé dans la presse du pays où il a le plus grimpé."""
+    pays = FRANCE if en_france else e.foyers[0]
+    journal.info("Seconde enquête : %s, %s (%s).", ", ".join(e.recherches[:3]), pays, refuse)
+    try:
+        recherches = enqueter(ia, e, pays, refuse, jour)
+    except ErreurIA as erreur:
+        return f"seconde enquête impossible : {erreur}"
+    return _fiche(ia, presse, youtube, e, jour, maintenant, recherches, piste(pays, refuse)) if recherches else "aucune recherche proposée"
+
+
+def _resume(fiche: dict) -> str:
+    return f"{fiche['titre']} — {fiche['en_bref']}"
 
 
 def _fusionner(ia: Ia, edition: Edition) -> None:
     """Réunit les fiches qui racontent la même histoire ; la plus cherchée est gardée."""
     ecrits = [e for e in edition.choisis() if id(e) in edition.fiches]
-    resumes = [_resume(edition, e) for e in ecrits]
+    resumes = [_resume(edition.fiches[id(e)]) for e in ecrits]
     try:
         groupes = doublons(ia, resumes)
     except ErreurIA as erreur:
@@ -158,7 +182,7 @@ def _fusionner(ia: Ia, edition: Edition) -> None:
 def classement(edition: Edition) -> dict[str, list[str]]:
     """Titre et résumé des sujets de chaque liste, dans l'ordre : de quoi les reconnaître le lendemain."""
     def resumer(liste: list[Evenement]) -> list[str]:
-        return [_resume(edition, e) for e in liste]
+        return [_resume(edition.fiches[id(e)]) for e in liste]
 
     return {"france": resumer(edition.france()), "monde": resumer(edition.monde())}
 

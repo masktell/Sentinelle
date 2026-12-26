@@ -383,15 +383,17 @@ def test_youtube_s_arrete_au_premier_refus_mais_pas_apres_une_panne():
 class FausseIa:
     """Répond selon la demande ; `fiches` : nom de l'événement -> fiche ou liste de fiches successives."""
 
-    def __init__(self, groupes=None, fiches=None, doublons=(), suites=(), sans_preuve=()):
+    def __init__(self, groupes=None, fiches=None, doublons=(), suites=(), sans_preuve=(), enquete=()):
         self.groupes, self.fiches, self.doublons, self.ecrites = groupes, fiches or {}, list(doublons), []
-        self.suites, self.sans_preuve = suites, sans_preuve
+        self.suites, self.sans_preuve, self.enquete = suites, sans_preuve, enquete
 
     def demander(self, systeme, message, schema):
         if schema is redaction.SCHEMA_SUITES:
             if self.suites is None:
                 raise ia.ErreurIA("panne")
             return {"suites": [{"hier": h, "aujourdhui": a} for h, a in self.suites]}
+        if schema is redaction.SCHEMA_ENQUETE:
+            return {"recherches": [{"requete": r, "langue": l} for r, l in self.enquete]}
         if schema is redaction.SCHEMA_PREUVES:
             if self.sans_preuve is None:
                 raise ia.ErreurIA("panne")
@@ -589,10 +591,40 @@ def test_photo_et_video_accompagnent_la_fiche():
     assert seule(9, None)["video"] is None and seule(0, None)["image"] == LIBRE
 
 
-def test_un_sujet_sans_lien_prouve_laisse_sa_place():
-    e = edition.preparer(FausseIa(sans_preuve=("s1", "s10")), FaussePresse(), sujets_france(13), JOUR, MAINTENANT)
-    assert [x.nom for x in e.france()] == ["s0", *(f"s{i}" for i in range(2, 10)), "s11"]
-    assert {"nom": "s1", "volume": 999, "raison": "lien non prouvé : rien"} in e.ecartes
+def test_un_sujet_sans_lien_prouve_est_explique_par_la_presse_du_bon_pays():
+    lus = []
+
+    class Presse_(FaussePresse):
+        def lire(self, recherches, maintenant):
+            lus.append(list(recherches))
+            return super().lire(recherches, maintenant)
+
+    client = FausseIa(fiches={"terremoto": [fiche("Séisme à Tokyo"), fiche("Séismes en Colombie")]}, sans_preuve=("Séisme à Tokyo",),
+                      enquete=[("terremoto Colombia hoy", "ES"), (" ", "es"), ("sismo", "es ")])
+    sujet = tete("terremoto", {"MX": 900, "CO": 800, "FR": 9})
+    e = edition.preparer(client, Presse_(), [*sujets_france(10), sujet], JOUR, MAINTENANT)
+    [seisme] = e.monde()
+    assert seisme.foyers == ["CO", "MX"] and e.fiches[id(seisme)]["titre"] == "Séismes en Colombie" and not e.ecartes
+    assert lus[-1] == [("terremoto Colombia hoy", "es", "CO"), ("terremoto", "es", "CO"), ("sismo", "es", "CO")]
+
+
+def test_une_fiche_qui_commente_ses_articles_est_reecrite_sans_etre_perdue():
+    bavarde = fiche("X", pourquoi="Les articles ne disent pas pourquoi ce mot a été tapé.")
+    e, lus = redaction.Evenement("X", {"SE": 1}, ["x"]), FaussePresse().lire([("x", "fr")], MAINTENANT)
+    assert redaction.ecrire(FausseIa(fiches={"X": [bavarde, fiche("X")]}), e, lus, JOUR) == fiche("X")
+    assert redaction.ecrire(FausseIa(fiches={"X": bavarde}), e, lus, JOUR) == bavarde
+
+
+def test_un_sujet_reste_meme_si_la_seconde_enquete_echoue():
+    e = edition.preparer(FausseIa(sans_preuve=("s1",)), FaussePresse(), sujets_france(12), JOUR, MAINTENANT)
+    assert [x.nom for x in e.france()] == [f"s{i}" for i in range(10)] and not e.ecartes
+
+
+def test_la_presse_d_un_pays_est_demandee_a_bing():
+    web = FauxWeb({}, {})
+    Presse(web).chercher("terremoto", "es", MAINTENANT, "CO")
+    q = parse_qs(urlsplit(web.demandes[0]).query)
+    assert (q["mkt"], q["cc"], q["setlang"]) == (["es-CO"], ["CO"], ["es"])
 
 
 def test_une_verification_en_panne_garde_les_sujets():

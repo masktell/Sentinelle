@@ -43,7 +43,7 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 **Langue.** Le robot mesure la part de petits mots français dans chaque fiche. Une fiche écrite dans une autre langue est refaite ; si elle ne l'est toujours pas en français, le sujet suivant prend sa place.
 
-**Preuve du lien.** Un mot vague (« 2027 », « clima ») peut mener à une actualité que personne ne cherchait. Une fois les fiches écrites, l'IA compare chaque article aux mots tapés, aux recherches liées données par Google et aux pays. Sans preuve, le sujet est écarté et le suivant prend sa place. La raison est dans `ecartes`.
+**Seconde enquête.** Un mot est dans les tendances parce qu'il a été tapé plus que d'habitude. Une fois les fiches écrites, l'IA compare chaque article aux mots tapés, aux recherches liées données par Google et aux pays. Si rien ne prouve le lien, ou si aucune fiche n'a pu être écrite, le robot cherche la raison dans la presse du pays où le mot a le plus grimpé, par habitant, puis refait la fiche : « terremoto » mène ainsi aux séismes de Colombie. Sans meilleure explication, la première fiche reste. Un sujet n'est écarté que si aucune des deux enquêtes ne donne de fiche.
 
 **Lieux et ampleur.** L'IA donne les pays où le fait se passe, trois au plus (`lieux`). Une carte de « Monde » les affiche à côté de la catégorie, et en dessous le total des recherches (`volume_monde`), calculé sur les 100 premières recherches de chaque pays étranger. La liste des pays est dans le volet « Recherches et pays ».
 

@@ -99,9 +99,11 @@ class Presse:
         self._regles: dict[str, urllib.robotparser.RobotFileParser] = {}
         self._verrou = Lock()
 
-    def chercher(self, requete: str, langue: str, maintenant: datetime) -> list[Lien]:
-        """Liens récents pour cette recherche, dans l'ordre de Bing."""
-        parametres = {"q": requete, "format": "rss", "setlang": langue, "mkt": _MARCHES.get(langue, "en-US")}
+    def chercher(self, requete: str, langue: str, maintenant: datetime, pays: str = "") -> list[Lien]:
+        """Liens récents pour cette recherche, dans l'ordre de Bing ; dans la presse de `pays` s'il est donné."""
+        parametres = {"q": requete, "format": "rss", "setlang": langue, "mkt": f"{langue}-{pays}" if pays else _MARCHES.get(langue, "en-US")}
+        if pays:
+            parametres["cc"] = pays
         try:
             racine = ET.fromstring(self._lire(f"https://www.bing.com/news/search?{urlencode(parametres)}"))
         except (OSError, http.client.HTTPException, ET.ParseError) as e:
@@ -115,8 +117,8 @@ class Presse:
                 liens.append(Lien(url, html.unescape(item.findtext("title") or "").strip(), site.strip()))
         return liens
 
-    def lire(self, recherches: Iterable[tuple[str, str]], maintenant: datetime) -> list[Article]:
-        """Articles lisibles, de sites différents : on continue de recherche en recherche tant qu'il en manque."""
+    def lire(self, recherches: Iterable[tuple[str, ...]], maintenant: datetime) -> list[Article]:
+        """Articles lisibles, de sites différents. Une recherche : (mots, langue) ou (mots, langue, pays). On continue de recherche en recherche tant qu'il en manque."""
         articles: list[Article] = []
         for lien in self._liens(recherches, maintenant):
             article = self._article(lien)
@@ -171,8 +173,8 @@ class Presse:
 
     def _liens(self, recherches, maintenant) -> Iterator[Lien]:
         vus: set[str] = set()
-        for requete, langue in dict.fromkeys(recherches):
-            for lien in self.chercher(requete, langue, maintenant):
+        for requete, langue, *pays in dict.fromkeys(recherches):
+            for lien in self.chercher(requete, langue, maintenant, *pays):
                 if lien.url in vus:
                     continue
                 if len(vus) == LIENS_MAX:
