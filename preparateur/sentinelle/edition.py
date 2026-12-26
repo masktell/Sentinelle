@@ -94,10 +94,16 @@ def _fiche(ia: Ia, presse: Presse, youtube: YouTube | None, e: Evenement, jour: 
         return fiche["raison"]
     utiles = [articles[n - 1] for n in dict.fromkeys(fiche["sources_utilisees"]) if 1 <= n <= len(articles)]
     video = videos[fiche["video"] - 1] if 1 <= fiche["video"] <= len(videos) else None
-    photo = presse.photo(utiles) or (video and {"url": video.vignette, "site": "YouTube"})
+    photo = (
+        presse.photo(utiles)
+        or (video and {"url": video.vignette, "site": "YouTube"})
+        or presse.illustration(fiche["illustration"].strip() or fiche["categorie"])
+    )
+    if photo is None:
+        return "aucune photo"
     journal.info(
         "Écrite : %s (%d article(s) lu(s), %d utile(s), %s, %s).", fiche["titre"], len(articles), len(utiles),
-        "photo" if photo else "sans photo", f"vidéo de {video.duree} s « {video.titre} »" if video else f"aucune des {len(videos)} vidéo(s)",
+        f"photo de {photo['site']}", f"vidéo de {video.duree} s « {video.titre} »" if video else f"aucune des {len(videos)} vidéo(s)",
     )
     return {
         "categorie": fiche["categorie"], "titre": fiche["titre"].strip(), "en_bref": fiche["en_bref"].strip(),

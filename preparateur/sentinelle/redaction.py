@@ -40,6 +40,7 @@ SCHEMA_GROUPES = _objet(
 SCHEMA_FICHE = _objet(
     actualite={"type": "boolean"}, raison=TEXTE, categorie={"type": "string", "enum": list(CATEGORIES)}, titre=TEXTE,
     lieux={"type": "array", "items": TEXTE}, en_bref=TEXTE, pourquoi=TEXTE, article={"type": "array", "items": TEXTE}, sources_utilisees=ENTIERS, video={"type": "integer"},
+    illustration=TEXTE,
 )
 SCHEMA_DOUBLONS = _objet(groupes={"type": "array", "items": ENTIERS})
 SCHEMA_SUITES = _objet(suites={"type": "array", "items": _objet(hier={"type": "integer"}, aujourdhui={"type": "integer"})})
@@ -193,6 +194,8 @@ lettres (US, UA, CD). Ce n'est pas forcément là où les gens l'ont cherché. L
 - pourquoi : une ou deux phrases sur ce qui a déclenché l'intérêt. Ne répète pas en_bref.
 - article : 3 à 5 paragraphes de 40 à 80 mots : les faits, puis le contexte, puis la suite attendue si elle est connue. \
 Explique en passant qui sont les personnes et les sigles. Entoure de ** les 3 à 6 passages les plus importants de l'article.
+- illustration : un à trois mots anglais pour trouver une photo d'archives sur le thème, un objet ou un lieu courant : seismogram, ballot \
+box, football stadium. Jamais une personne.
 - sources_utilisees : les numéros des articles dont tu t'es servi.
 - video : 0 dans la plupart des cas. Donne le numéro d'une vidéo proposée seulement si l'événement lui-même a été filmé et que \
 la vidéo montre ces images : but ou action du match, accident, catastrophe, scène publique, déclaration prononcée devant les \

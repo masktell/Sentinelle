@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import html
 import http.client
+import json
 import logging
 import re
+import time
 import urllib.error
 import urllib.request
 import urllib.robotparser
@@ -17,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
 from threading import Lock
-from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
 
 AGENT = "Mozilla/5.0 (compatible; SentinellePreparateur/1.0)"
 ARTICLES_MAX = 5
@@ -30,6 +32,8 @@ DELAI = 12  # secondes
 TAILLE_MAX = 3_000_000  # octets
 IMAGE_MIN = 10_000  # octets ; en dessous, c'est une vignette ou un logo
 VIDEOS_PAR_ARTICLE = 4
+ATTENTES_COMMONS = (5, 10, 20)  # secondes ; Wikimedia Commons refuse souvent une recherche, puis l'accepte
+LARGEUR_MIN = 1000  # pixels, pour une illustration
 
 journal = logging.getLogger(__name__)
 
@@ -51,8 +55,13 @@ class Article:
     videos: tuple[str, ...] = ()  # numéros YouTube
 
 
+def en_ascii(url: str) -> str:
+    """L'adresse avec ses lettres accentuées codées, comme le demande le réseau ; ce qui est déjà codé reste tel quel."""
+    return quote(url, safe="%/:=&?~#+!$,;'@()*[]|")
+
+
 def telecharger(url: str) -> str:
-    requete = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept-Language": "fr,en;q=0.7"})
+    requete = urllib.request.Request(en_ascii(url), headers={"User-Agent": AGENT, "Accept-Language": "fr,en;q=0.7"})
     with urllib.request.urlopen(requete, timeout=DELAI) as reponse:
         contenu = reponse.read(TAILLE_MAX)
         codage = reponse.headers.get_content_charset() or "utf-8"
@@ -64,7 +73,7 @@ def telecharger(url: str) -> str:
 
 def est_une_photo(url: str) -> bool:
     """Vrai si l'adresse donne bien une image, ni minuscule ni trop lourde pour un téléphone."""
-    requete = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "image/*"})
+    requete = urllib.request.Request(en_ascii(url), headers={"User-Agent": AGENT, "Accept": "image/*"})
     with urllib.request.urlopen(requete, timeout=DELAI) as reponse:
         genre = reponse.headers.get_content_type()
         return genre.startswith("image/") and "svg" not in genre and IMAGE_MIN <= len(reponse.read(TAILLE_MAX + 1)) <= TAILLE_MAX
@@ -83,7 +92,8 @@ def _hote(url: str) -> str:
 class Presse:
     """Recherche et lecture. `lire` donne le contenu d'une adresse ; `OSError` en cas d'échec."""
 
-    def __init__(self, lire=telecharger, est_une_photo=est_une_photo) -> None:
+    def __init__(self, lire=telecharger, est_une_photo=est_une_photo, attendre=time.sleep) -> None:
+        self._attendre = attendre
         self._lire = lire
         self._est_une_photo = est_une_photo
         self._regles: dict[str, urllib.robotparser.RobotFileParser] = {}
@@ -121,10 +131,43 @@ class Presse:
         for a in articles:
             try:
                 if a.image and self._permis(a.image) and self._est_une_photo(a.image):
-                    return {"url": a.image, "site": a.site}
+                    return {"url": en_ascii(a.image), "site": a.site}
             except (OSError, http.client.HTTPException, ValueError):
                 continue
         return None
+
+    def illustration(self, theme: str) -> dict | None:
+        """Une photo libre de Wikimedia Commons sur ce thème, avec son auteur et sa licence."""
+        parametres = {
+            "action": "query", "format": "json", "generator": "search", "gsrsearch": f"{theme} filetype:bitmap", "gsrnamespace": 6, "gsrlimit": 20,
+            "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata", "iiurlwidth": 1280, "iiextmetadatafilter": "Artist|LicenseShortName",
+        }
+        for attente in (*ATTENTES_COMMONS, None):
+            try:
+                reponse = json.loads(self._lire(f"https://commons.wikimedia.org/w/api.php?{urlencode(parametres)}"))
+                if "error" not in reponse:
+                    pages = sorted(reponse.get("query", {}).get("pages", {}).values(), key=lambda p: p["index"])
+                    return next(filter(None, map(self._libre, pages)), None)
+            except (OSError, http.client.HTTPException, ValueError, LookupError, TypeError, AttributeError) as e:
+                journal.warning("Illustration « %s » : %s.", theme, type(e).__name__)
+            if attente is not None:
+                self._attendre(attente)
+        return None
+
+    def _libre(self, page: dict) -> dict | None:
+        info = page["imageinfo"][0]
+        if info["mime"] not in ("image/jpeg", "image/png", "image/webp") or info["width"] < max(LARGEUR_MIN, info["height"]):
+            return None
+        url = (info.get("thumburl") or info["url"]).split("?")[0]
+        try:
+            if not self._est_une_photo(url):
+                return None
+        except (OSError, http.client.HTTPException, ValueError):
+            return None
+        auteur, licence = (
+            " ".join(html.unescape(_BALISE.sub("", info["extmetadata"].get(champ, {}).get("value", ""))).split())[:60] for champ in ("Artist", "LicenseShortName")
+        )
+        return {"url": en_ascii(url), "site": ", ".join(filter(None, (auteur, "Wikimedia Commons", licence)))}
 
     def _liens(self, recherches, maintenant) -> Iterator[Lien]:
         vus: set[str] = set()

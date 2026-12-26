@@ -244,6 +244,37 @@ def test_photo_qui_ne_s_affiche_pas_remplacee_par_la_suivante():
     assert presse.photo(lus[:3]) is None
 
 
+def test_une_adresse_accentuee_reste_utilisable():
+    adresse = "https://d.fr/séisme%20à.jpg?a=1&b=é"
+    assert articles.en_ascii(adresse) == "https://d.fr/s%C3%A9isme%20%C3%A0.jpg?a=1&b=%C3%A9"
+    presse = Presse(FauxWeb({}, {}), lambda _: True)
+    assert presse.photo([Article("u", "t", "d", "x", adresse)])["url"] == articles.en_ascii(adresse)
+
+
+def test_une_illustration_libre_porte_son_auteur_et_sa_licence():
+    def page(index, nom, **autres):
+        return {"index": index, "imageinfo": [{
+            "url": f"https://u.org/{nom}", "thumburl": f"https://u.org/{nom}?utm=1", "mime": "image/jpeg", "width": 2000, "height": 1000,
+            "extmetadata": {"Artist": {"value": '<a href="x">Ana  &amp; Bo</a>'}, "LicenseShortName": {"value": "CC BY 4.0"}},
+        } | autres]}
+
+    pages = [page(4, "bonne"), page(1, "haute", height=3000), page(2, "petite", width=600, height=300), page(3, "panne"), page(5, "suite")]
+    reponses = [json.dumps({"error": {"code": "cirrussearch-too-busy-error"}}), json.dumps({"query": {"pages": dict(enumerate(pages))}})]
+    attentes = []
+    presse = Presse(lambda _: reponses.pop(0), lambda url: "panne" not in url, attentes.append)
+    assert presse.illustration("stadium") == {"url": "https://u.org/bonne", "site": "Ana & Bo, Wikimedia Commons, CC BY 4.0"}
+    assert attentes == [5]
+
+
+def test_une_illustration_introuvable_n_arrete_pas_le_journal():
+    def panne(_):
+        raise OSError("503")
+
+    attentes = []
+    assert Presse(panne, attendre=attentes.append).illustration("x") is None and attentes == [5, 10, 20]
+    assert Presse(lambda _: '{"batchcomplete": ""}', attendre=attentes.append).illustration("x") is None and len(attentes) == 3
+
+
 def test_videos_de_l_article_d_abord_et_sans_repetition():
     page = r'''<script>"https:\/\/www.youtube.com\/embed\/menu_menu_1"</script><article><iframe src="https://www.youtube-nocookie.com/embed/abcdefghijk?rel=0">
     </iframe><a href="https://youtu.be/abcdefghijk">v</a><a href="https://youtube.com/shorts/short-short">s</a></article>'''
@@ -373,19 +404,25 @@ class FausseIa:
 def fiche(titre, **autres):
     return {
         "actualite": True, "raison": "", "categorie": "sport", "titre": titre, "en_bref": "b", "pourquoi": "p",
-        "article": ["a", "b", "c"], "sources_utilisees": [1], "video": 0, "lieux": [],
+        "article": ["a", "b", "c"], "sources_utilisees": [1], "video": 0, "lieux": [], "illustration": "stadium",
     } | autres
 
 
 VIDEO = Video("https://www.youtube.com/watch?v=a", "L'AEK gagne", "Ligue", "https://i.ytimg.com/v.jpg", "2026-12-23", 60, True)
 
 
+LIBRE = {"url": "https://upload.wikimedia.org/s.jpg", "site": "Ana, Wikimedia Commons, CC0"}
+
+
 class FaussePresse:
-    def __init__(self, sans=(), photo=None):
-        self.sans, self._photo = sans, photo
+    def __init__(self, sans=(), photo=None, libre=LIBRE):
+        self.sans, self._photo, self._libre = sans, photo, libre
 
     def photo(self, articles):
         return self._photo
+
+    def illustration(self, theme):
+        return self._libre if theme == "stadium" else None
 
     def lire(self, recherches, maintenant):
         return [] if recherches[0][0] in self.sans else [Article("https://a.fr", "T", "a.fr", "texte")]
@@ -530,7 +567,15 @@ def test_photo_et_video_accompagnent_la_fiche():
     assert avec["image"] == photo
     assert avec["video"] == {"url": VIDEO.url, "titre": VIDEO.titre, "site": "YouTube", "vignette": VIDEO.vignette, "duree": 60, "verticale": True}
     assert seule(1, None)["image"] == {"url": VIDEO.vignette, "site": "YouTube"}
-    assert seule(9, None)["video"] is None and seule(0, None)["image"] is None
+    assert seule(9, None)["video"] is None and seule(0, None)["image"] == LIBRE
+
+
+def test_un_sujet_sans_aucune_photo_laisse_sa_place():
+    client = FausseIa(fiches={"s0": fiche("s0", illustration="introuvable")})
+    e = edition.preparer(client, FaussePresse(), sujets_france(11), JOUR, MAINTENANT)
+    assert [x.nom for x in e.france()] == [f"s{i}" for i in range(1, 11)]
+    assert all(f["image"] for f in e.fiches.values())
+    assert {"nom": "s0", "volume": 1000, "raison": "aucune photo"} in e.ecartes
 
 
 def test_la_fiche_dit_ou_le_fait_se_passe_et_non_ou_il_est_cherche():
