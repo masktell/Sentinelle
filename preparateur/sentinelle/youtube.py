@@ -5,9 +5,10 @@ import http.client
 import json
 import logging
 import re
+import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
@@ -18,6 +19,7 @@ ADRESSE = "https://www.googleapis.com/youtube/v3/"
 DUREE_MAX = 60  # secondes
 RESULTATS = 40  # par recherche ; la plupart sont trop longs
 PROPOSEES = 8  # vidéos soumises à l'IA pour un sujet
+PAUSES = (20, 40)  # secondes d'attente avant un nouvel essai, quand YouTube demande de ralentir
 AGE_MAX = timedelta(days=30)  # une bande-annonce précède souvent la sortie du film
 
 journal = logging.getLogger(__name__)
@@ -42,9 +44,9 @@ def interroger(url: str, cle: str) -> str:
 
 
 class YouTube:
-    def __init__(self, cle: str, interroger=interroger) -> None:
-        self._cle, self._interroger = cle, interroger
-        self._ferme = not cle
+    def __init__(self, cle: str, interroger=interroger, attendre: Callable[[float], None] = time.sleep) -> None:
+        self._cle, self._interroger, self._attendre = cle, interroger, attendre
+        self._fermees = {"search", "videos"} if not cle else set()  # chaque méthode a sa propre limite
 
     def proposer(self, requete: str, numeros: Iterable[str], maintenant: datetime) -> list[Video]:
         """Vidéos d'une minute au plus : celles des articles (`numeros`), puis celles d'une recherche. Vide en cas de panne."""
@@ -62,17 +64,32 @@ class YouTube:
         return [videos[n] for n in tous if n in videos][:PROPOSEES]
 
     def _demander(self, methode: str, parametres: dict) -> list[dict]:
-        if self._ferme:
+        if methode in self._fermees:
             return []
-        try:
-            return json.loads(self._interroger(f"{ADRESSE}{methode}?{urlencode(parametres)}", self._cle))["items"]
-        except urllib.error.HTTPError as e:
-            if e.code in (400, 401, 403, 429):
-                self._ferme = True  # clé refusée ou limite du jour atteinte : les demandes suivantes échoueraient aussi
-            journal.warning("YouTube refuse la demande « %s » (HTTP %d).", methode, e.code)
-        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as e:
-            journal.warning("Demande « %s » à YouTube impossible (%s).", methode, type(e).__name__)
+        for pause in (*PAUSES, None):
+            try:
+                return json.loads(self._interroger(f"{ADRESSE}{methode}?{urlencode(parametres)}", self._cle))["items"]
+            except urllib.error.HTTPError as e:
+                journal.warning("YouTube refuse la demande « %s » (HTTP %d, %s).", methode, e.code, _raison(e))
+                if e.code == 429 and pause is not None and methode not in self._fermees:
+                    self._attendre(pause)  # trop de demandes à la fois : un refus passager
+                    continue
+                if e.code in (400, 401, 403, 429):
+                    self._fermees.add(methode)  # clé refusée ou limite du jour atteinte : les mêmes demandes échoueraient aussi
+            except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as e:
+                journal.warning("Demande « %s » à YouTube impossible (%s).", methode, type(e).__name__)
+            break
         return []
+
+
+def _raison(e: urllib.error.HTTPError) -> str:
+    """Le motif court donné par YouTube, par exemple « quotaExceeded »."""
+    try:
+        return str(json.loads(e.read())["error"]["errors"][0]["reason"])[:60]
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        return "sans motif"
+    finally:
+        e.close()
 
 
 _DUREE = re.compile(r"PT(?:(\d+)M)?(?:(\d+)S)?")

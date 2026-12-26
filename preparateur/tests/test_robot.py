@@ -1,4 +1,5 @@
 """Tests sans réseau ni clé."""
+import io
 import json
 import urllib.error
 from datetime import date, datetime, timezone
@@ -222,6 +223,34 @@ def test_seules_les_videos_d_une_minute_au_plus_sont_proposees():
     assert (videos[0].url[-7:], videos[0].duree, videos[0].verticale) == ("article", 45, False)
     assert all(cle == "SECRET" and "SECRET" not in url for url, cle in service.demandes)
     assert parse_qs(urlsplit(service.demandes[0][0]).query)["publishedAfter"] == ["2026-11-24T02:00:00Z"]
+
+
+def test_les_videos_des_articles_restent_proposees_quand_la_limite_de_recherches_est_atteinte():
+    recherches = []
+
+    def interroger(url, cle):
+        if "/search?" in url:
+            recherches.append(url)
+            raise urllib.error.HTTPError(url, 429, "quota", None, None)
+        return json.dumps({"items": [detail("a")]})
+
+    attentes = []
+    youtube = YouTube("c", interroger, attentes.append)
+    assert [youtube.proposer("x", ["a"], MAINTENANT) for _ in range(3)] == [[VIDEO]] * 3
+    assert len(recherches) == 3 and attentes == [20, 40]
+
+
+def test_un_refus_passager_de_youtube_est_suivi_d_un_nouvel_essai():
+    service, refus, attentes = FauxYouTube(["a"], detail("a")), iter([1]), []
+
+    def interroger(url, cle):
+        if next(refus, None):
+            raise urllib.error.HTTPError(url, 429, "", None, io.BytesIO(b'{"error": {"errors": [{"reason": "rateLimitExceeded"}]}}'))
+        return service(url, cle)
+
+    youtube = YouTube("c", interroger, attentes.append)
+    assert [youtube.proposer("x", [], MAINTENANT) for _ in range(2)] == [[VIDEO]] * 2
+    assert attentes == [20]
 
 
 def test_youtube_s_arrete_au_premier_refus_mais_pas_apres_une_panne():
