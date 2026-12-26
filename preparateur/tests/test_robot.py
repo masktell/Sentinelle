@@ -1,7 +1,9 @@
 """Tests sans réseau ni clé."""
 import io
 import json
+import time
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, urlsplit
@@ -245,7 +247,26 @@ def test_les_videos_des_articles_restent_proposees_quand_la_limite_de_recherches
     attentes = []
     youtube = YouTube("c", interroger, attentes.append)
     assert [youtube.proposer("x", ["a"], MAINTENANT) for _ in range(3)] == [[VIDEO]] * 3
-    assert len(recherches) == 3 and attentes == [20, 40]
+    assert len(recherches) == 4 and attentes == [20, 40, 60]
+
+
+def test_les_recherches_youtube_passent_une_par_une_et_l_attente_totale_est_bornee():
+    en_cours, ensemble, attentes, refuser = [], [], [], [False]
+
+    def interroger(url, cle):
+        en_cours.append(1)
+        ensemble.append(len(en_cours))
+        time.sleep(0.005)
+        en_cours.pop()
+        refuser[0] = not refuser[0]
+        if refuser[0]:
+            raise urllib.error.HTTPError(url, 429, "", None, None)
+        return '{"items": []}'
+
+    youtube = YouTube("c", interroger, attentes.append)
+    with ThreadPoolExecutor(4) as equipe:
+        list(equipe.map(lambda i: youtube.proposer(f"s{i}", [], MAINTENANT), range(50)))
+    assert set(ensemble) == {1} and sum(attentes) == 600
 
 
 def test_un_refus_passager_de_youtube_est_suivi_d_un_nouvel_essai():

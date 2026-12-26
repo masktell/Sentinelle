@@ -11,6 +11,7 @@ import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from threading import Lock
 from urllib.parse import urlencode
 
 from .articles import DELAI
@@ -19,7 +20,8 @@ ADRESSE = "https://www.googleapis.com/youtube/v3/"
 DUREE_MAX = 60  # secondes
 RESULTATS = 40  # par recherche ; la plupart sont trop longs
 PROPOSEES = 8  # vidéos soumises à l'IA pour un sujet
-PAUSES = (20, 40)  # secondes d'attente avant un nouvel essai, quand YouTube demande de ralentir
+PAUSES = (20, 40, 60)  # secondes d'attente avant un nouvel essai, quand YouTube demande de ralentir
+ATTENTE_MAX = 600  # secondes d'attente en tout, pour un passage du robot
 AGE_MAX = timedelta(days=30)  # une bande-annonce précède souvent la sortie du film
 
 journal = logging.getLogger(__name__)
@@ -46,6 +48,7 @@ def interroger(url: str, cle: str) -> str:
 class YouTube:
     def __init__(self, cle: str, interroger=interroger, attendre: Callable[[float], None] = time.sleep) -> None:
         self._cle, self._interroger, self._attendre = cle, interroger, attendre
+        self._verrou, self._attendu = Lock(), 0  # une demande à la fois : YouTube refuse celles qui arrivent ensemble
         self._fermees = {"search", "videos"} if not cle else set()  # chaque méthode a sa propre limite
 
     def proposer(self, requete: str, numeros: Iterable[str], maintenant: datetime) -> list[Video]:
@@ -64,6 +67,10 @@ class YouTube:
         return [videos[n] for n in tous if n in videos][:PROPOSEES]
 
     def _demander(self, methode: str, parametres: dict) -> list[dict]:
+        with self._verrou:
+            return self._demander_seul(methode, parametres)
+
+    def _demander_seul(self, methode: str, parametres: dict) -> list[dict]:
         if methode in self._fermees:
             return []
         for pause in (*PAUSES, None):
@@ -71,7 +78,8 @@ class YouTube:
                 return json.loads(self._interroger(f"{ADRESSE}{methode}?{urlencode(parametres)}", self._cle))["items"]
             except urllib.error.HTTPError as e:
                 journal.warning("YouTube refuse la demande « %s » (HTTP %d, %s).", methode, e.code, _raison(e))
-                if e.code == 429 and pause is not None and methode not in self._fermees:
+                if e.code == 429 and pause is not None and self._attendu + pause <= ATTENTE_MAX:
+                    self._attendu += pause
                     self._attendre(pause)  # trop de demandes à la fois : un refus passager
                     continue
                 if e.code in (400, 401, 403, 429):
