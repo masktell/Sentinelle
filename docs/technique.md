@@ -41,7 +41,7 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 **Chine.** Google Trends ne couvre pas la Chine : ses sujets viennent de la liste publique de Baidu (`baidu.py`), sans celui que Baidu épingle en tête. Baidu ne donne que les sujets du moment, pas ceux de la veille, et un score au lieu d'un nombre de recherches. Ce score sert au classement, mais n'entre pas dans le total affiché. Si Baidu ne répond pas, le journal se fait sans la Chine.
 
-**Lieux et ampleur.** L'IA donne les pays où le fait se passe, trois au plus (`lieux`). Une carte de « Monde » les affiche à côté de la catégorie, et en dessous le nombre de pays et le total des recherches (`pays` et `volume_monde`), calculés sur les 100 premières recherches de chaque pays, et sur toutes celles de la France. La liste des pays est dans le volet « Recherches et pays ».
+**Lieux et ampleur.** L'IA donne les pays où le fait se passe, trois au plus (`lieux`). Une carte de « Monde » les affiche à côté de la catégorie, et en dessous le total des recherches (`volume_monde`), calculé sur les 100 premières recherches de chaque pays, et sur toutes celles de la France. La liste des pays est dans le volet « Recherches et pays ».
 
 **Regroupement.** L'IA reçoit 210 recherches au plus : les 90 plus fréquentes en France et 120 du monde, c'est-à-dire les plus fréquentes par habitant et les expressions communes à beaucoup de pays (« clint eastwood »). Pour chaque événement, elle donne des mots-clés ; le robot y rattache ensuite les formulations trop rares pour lui avoir été soumises. Après la rédaction, une seconde vérification réunit les fiches qui racontent la même histoire.
 

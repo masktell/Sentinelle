@@ -71,7 +71,6 @@ import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Place
 import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.donnees.Video
-import fr.sentinelle.donnees.ampleurMonde
 import fr.sentinelle.donnees.dateLongue
 import fr.sentinelle.donnees.nomPays
 import fr.sentinelle.donnees.volume
@@ -238,7 +237,7 @@ private fun Ligne(fiche: Fiche, rubrique: Rubrique, onClic: () -> Unit) = Row(
     Photo(fiche, Modifier.size(104.dp).clip(FORME_VIGNETTE), 32.dp)
 }
 
-/** Genre et recherches en France ; pour le monde, où l'événement se passe, puis en dessous l'ampleur des recherches. */
+/** Genre et recherches en France ; pour le monde, où l'événement se passe, puis en dessous les recherches de tous les pays. */
 @Composable
 private fun Repere(fiche: Fiche, rubrique: Rubrique) {
     val genre = genre(fiche.categorie)
@@ -249,7 +248,8 @@ private fun Repere(fiche: Fiche, rubrique: Rubrique) {
             Text(genre.nom, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = genre.couleur)
             if (precision.isNotEmpty()) Text(precision, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (monde) Text(ampleurMonde(fiche), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Un sujet connu seulement par Baidu n'a pas de nombre de recherches.
+        if (monde && fiche.volumeMonde > 0) Text("${volume(fiche.volumeMonde)} recherches", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

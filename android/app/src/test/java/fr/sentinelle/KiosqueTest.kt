@@ -9,7 +9,6 @@ import fr.sentinelle.donnees.Place
 import fr.sentinelle.donnees.Raison
 import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.donnees.Veille
-import fr.sentinelle.donnees.ampleurMonde
 import java.io.File
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -103,12 +102,5 @@ class KiosqueTest {
         assertNull(kiosque.ouvrir("2026-12-23"))
         assertEquals(1, kiosque.actualiser(dossier))
         assertEquals("2026-12-23", kiosque.ouvrir("2026-12-23")!!.jour)
-    }
-
-    @Test
-    fun `une fiche du monde donne le nombre de pays et de recherches`() {
-        val fiche = FORMAT.decodeFromString<Journal>(journal("2026-12-23")).fiches[0].copy(pays = List(59) { "BR" }, volumeMonde = 232_600)
-        assertEquals("59 pays · 232\u202F600+ recherches", ampleurMonde(fiche))
-        assertEquals("1 pays", ampleurMonde(fiche.copy(pays = listOf("CN"), volumeMonde = 0)))
     }
 }

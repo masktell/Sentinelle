@@ -3,6 +3,9 @@ package fr.sentinelle
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -162,11 +165,15 @@ class EcransTest {
     }
 
     @Test
-    fun `une fiche du monde dit ou elle se passe, et en dessous l'ampleur des recherches`() {
+    fun `une fiche du monde dit ou elle se passe, et en dessous le nombre de recherches`() {
         val fiche = exemple.fiches.first().copy(image = null, lieux = listOf("RU", "UA"), pays = List(59) { "BR" }, volumeMonde = 232_600)
-        ecran.setContent { ThemeSentinelle { EcranFiche(fiche, Rubrique.MONDE) {} } }
+        var montree by mutableStateOf(fiche)
+        ecran.setContent { ThemeSentinelle { EcranFiche(montree, Rubrique.MONDE) {} } }
         ecran.onNodeWithText("Russie, Ukraine").assertIsDisplayed()
-        ecran.onNodeWithText("59 pays · 232\u202F600+ recherches").assertIsDisplayed()
+        ecran.onNodeWithText("232\u202F600+ recherches").assertIsDisplayed()
+        montree = fiche.copy(lieux = listOf("CN"), pays = listOf("CN"), volumeMonde = 0)
+        ecran.onNodeWithText("Chine").assertIsDisplayed()
+        ecran.onNodeWithText("recherches", substring = true).assertDoesNotExist()
     }
 
     @Test
