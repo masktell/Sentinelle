@@ -119,14 +119,10 @@ fun dateLongue(jour: String): String = runCatching {
     LocalDate.parse(jour).format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)).replaceFirstChar { it.titlecase(Locale.FRENCH) }
 }.getOrDefault(jour)
 
-/** « Russie, Ukraine » : où l'événement se passe ; sans lieu connu, « Recherché dans 10 pays ». */
-fun lieux(lieux: List<String>, pays: List<String>): String = when {
-    lieux.isNotEmpty() -> lieux.joinToString(", ", transform = ::nomPays)
-    pays.isNotEmpty() -> "Recherché dans ${pays.size} pays"
-    else -> ""
-}
-
 fun nomPays(code: String): String = Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.FRENCH)
+
+/** « 59 pays · 232 600+ recherches » : l'ampleur d'un sujet du monde. */
+fun ampleurMonde(fiche: Fiche): String = "${fiche.pays.size} pays · ${volume(fiche.volumeMonde)} recherches"
 
 /** « 100 000+ » : Google arrondit vers le bas. */
 fun volume(nombre: Int): String = "%,d".format(Locale.ROOT, nombre).replace(',', '\u202F') + "+"

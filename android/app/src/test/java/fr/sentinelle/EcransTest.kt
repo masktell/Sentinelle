@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -127,7 +128,7 @@ class EcransTest {
             ecran.onNodeWithText("Pourquoi on en parle").assertExists()
             ecran.onNodeWithContentDescription("Retour").performClick()
             ecran.onNodeWithText(titre).assertIsDisplayed()
-            ecran.onNodeWithText(if (titre == france) "Monde" else "France").performClick()
+            ecran.onNode(hasText(if (titre == france) "Monde" else "France") and isSelectable()).performClick()
         }
         ecran.onNodeWithText(france).assertIsDisplayed()
     }
@@ -158,6 +159,14 @@ class EcransTest {
         ecran.onNodeWithContentDescription("Lire la vidéo").performClick()
         ecran.onNodeWithContentDescription("Lire la vidéo").assertDoesNotExist()
         assertEquals(1, ouverts.size)
+    }
+
+    @Test
+    fun `une fiche du monde dit ou elle se passe, et en dessous l'ampleur des recherches`() {
+        val fiche = exemple.fiches.first().copy(image = null, lieux = listOf("RU", "UA"), pays = List(59) { "BR" }, volumeMonde = 232_600)
+        ecran.setContent { ThemeSentinelle { EcranFiche(fiche, Rubrique.MONDE) {} } }
+        ecran.onNodeWithText("Russie, Ukraine").assertIsDisplayed()
+        ecran.onNodeWithText("59 pays · 232\u202F600+ recherches").assertIsDisplayed()
     }
 
     @Test

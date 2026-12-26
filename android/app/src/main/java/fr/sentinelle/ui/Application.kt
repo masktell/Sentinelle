@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -70,8 +71,8 @@ import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Place
 import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.donnees.Video
+import fr.sentinelle.donnees.ampleurMonde
 import fr.sentinelle.donnees.dateLongue
-import fr.sentinelle.donnees.lieux
 import fr.sentinelle.donnees.nomPays
 import fr.sentinelle.donnees.volume
 
@@ -237,14 +238,18 @@ private fun Ligne(fiche: Fiche, rubrique: Rubrique, onClic: () -> Unit) = Row(
     Photo(fiche, Modifier.size(104.dp).clip(FORME_VIGNETTE), 32.dp)
 }
 
-/** Genre et ampleur : nombre de recherches en France, pays où il se passe pour le monde. */
+/** Genre et recherches en France ; pour le monde, où l'événement se passe, puis en dessous l'ampleur des recherches. */
 @Composable
 private fun Repere(fiche: Fiche, rubrique: Rubrique) {
     val genre = genre(fiche.categorie)
-    val ampleur = if (rubrique == Rubrique.FRANCE) "${volume(fiche.volumeFrance)} recherches" else lieux(fiche.lieux, fiche.pays)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(genre.nom, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = genre.couleur)
-        Text(ampleur, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val monde = rubrique == Rubrique.MONDE
+    val precision = if (monde) fiche.lieux.joinToString(", ", transform = ::nomPays) else "${volume(fiche.volumeFrance)} recherches"
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(genre.nom, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = genre.couleur)
+            if (precision.isNotEmpty()) Text(precision, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (monde) Text(ampleurMonde(fiche), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

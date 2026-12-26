@@ -9,7 +9,7 @@ import fr.sentinelle.donnees.Place
 import fr.sentinelle.donnees.Raison
 import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.donnees.Veille
-import fr.sentinelle.donnees.lieux
+import fr.sentinelle.donnees.ampleurMonde
 import java.io.File
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -106,15 +106,8 @@ class KiosqueTest {
     }
 
     @Test
-    fun `une fiche du monde nomme les pays de l evenement`() {
-        assertEquals("États-Unis", lieux(listOf("US"), listOf("CL", "PE")))
-        assertEquals("Russie, Ukraine", lieux(listOf("RU", "UA"), listOf("MD")))
-    }
-
-    @Test
-    fun `sans lieu connu une fiche dit seulement ou le sujet est cherche`() {
-        assertEquals("Recherché dans 1 pays", lieux(emptyList(), listOf("BR")))
-        assertEquals("Recherché dans 10 pays", lieux(emptyList(), List(10) { "BR" }))
-        assertEquals("", lieux(emptyList(), emptyList()))
+    fun `une fiche du monde donne le nombre de pays et de recherches`() {
+        val fiche = FORMAT.decodeFromString<Journal>(journal("2026-12-23")).fiches[0].copy(pays = List(59) { "BR" }, volumeMonde = 232_600)
+        assertEquals("59 pays · 232\u202F600+ recherches", ampleurMonde(fiche))
     }
 }
