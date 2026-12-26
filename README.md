@@ -7,7 +7,7 @@ Un robot relève les recherches Google les plus fréquentes de la veille, lit la
 ## Dans l'application
 
 - **France** : les 10 sujets les plus cherchés en France.
-- **Monde** : les 10 sujets cherchés dans le plus de pays (parmi les 100 premières recherches de chacun), puis le plus de fois, sans ceux de la liste France. Chaque carte indique le nombre de pays et le total des recherches.
+- **Monde** : les 10 sujets cherchés dans le plus de pays (parmi les 100 premières recherches de chacun), puis le plus de fois, sans ceux de la liste France. Chaque carte indique où l'événement se passe, le nombre de pays où il est cherché et le total des recherches.
 - **Classement** : en haut de chaque liste, dix barres montrent les nouveaux sujets et ceux qui étaient déjà là la veille, avec les places gagnées ou perdues (+2, −1). Une barre ouvre sa fiche.
 - **Une fiche** : une photo, le fait en bref, pourquoi on en parle, un article de deux minutes, parfois une vidéo d'une minute au plus à regarder sur place, et les sources à ouvrir.
 - **Un événement = une fiche** : un match cherché sous vingt noms et en dix langues n'apparaît qu'une fois.

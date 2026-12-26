@@ -34,7 +34,7 @@ SCHEMA_GROUPES = _objet(
 )
 SCHEMA_FICHE = _objet(
     actualite={"type": "boolean"}, raison=TEXTE, categorie={"type": "string", "enum": list(CATEGORIES)}, titre=TEXTE,
-    en_bref=TEXTE, pourquoi=TEXTE, article={"type": "array", "items": TEXTE}, sources_utilisees=ENTIERS, video={"type": "integer"},
+    lieux={"type": "array", "items": TEXTE}, en_bref=TEXTE, pourquoi=TEXTE, article={"type": "array", "items": TEXTE}, sources_utilisees=ENTIERS, video={"type": "integer"},
 )
 SCHEMA_DOUBLONS = _objet(groupes={"type": "array", "items": ENTIERS})
 SCHEMA_SUITES = _objet(suites={"type": "array", "items": _objet(hier={"type": "integer"}, aujourdhui={"type": "integer"})})
@@ -172,6 +172,8 @@ Champs :
 fort comme le Black Friday…). Faux seulement s'ils n'expliquent rien ou parlent tous d'autre chose ; dans ce cas laisse les \
 textes vides. Dans le doute, vrai.
 - raison : en moins de quinze mots, pourquoi vrai ou faux.
+- lieux : les pays où le fait se passe, ou qu'il concerne directement, le principal d'abord : un à trois codes ISO à deux \
+lettres (US, UA, CD). Ce n'est pas forcément là où les gens l'ont cherché. Liste vide si aucun pays ne s'impose.
 - titre : dit le fait lui-même, en moins de 90 caractères, sans suspense.
 - en_bref : une ou deux phrases, l'essentiel, compréhensible sans rien lire d'autre.
 - pourquoi : une ou deux phrases sur ce qui a déclenché l'intérêt. Ne répète pas en_bref.
