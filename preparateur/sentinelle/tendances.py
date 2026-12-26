@@ -10,6 +10,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from functools import partial
 from zoneinfo import ZoneInfo
 
 from . import baidu
@@ -87,10 +88,10 @@ class _SansRedirection(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def lire_page(pays: str) -> str:
-    """Page des tendances d'un pays. `Refus` si Google renvoie vers sa page de blocage."""
+def lire_page(pays: str, heures: int = 48) -> str:
+    """Page des tendances d'un pays, sur 48 heures ou 7 jours (168). `Refus` si Google renvoie vers sa page de blocage."""
     requete = urllib.request.Request(
-        f"https://trends.google.com/trending?geo={pays}&hours=48&hl=fr", headers={"User-Agent": "Mozilla/5.0"}
+        f"https://trends.google.com/trending?geo={pays}&hours={heures}&hl=fr", headers={"User-Agent": "Mozilla/5.0"}
     )
     try:
         with urllib.request.build_opener(_SansRedirection).open(requete, timeout=40) as reponse:
@@ -117,13 +118,28 @@ def extraire(page: str, pays: str, jour: date) -> list[Tendance]:
 def collecter(
     jour: date, attendre: Callable[[float], None], lire: Callable[[str], str] = lire_page, lire_baidu: Callable[[], str] = baidu.lire_page,
 ) -> dict[str, list[Tendance]]:
-    """Tendances du jour dans tous les pays. Un pays en panne est laissé de côté ; la France est indispensable."""
-    resultat: dict[str, list[Tendance]] = {}
+    """Tendances du jour dans tous les pays."""
+    return collecter_jours([jour], jour, attendre, lire, lire_baidu)[jour]
+
+
+def collecter_jours(
+    jours: list[date], jour_chine: date, attendre: Callable[[float], None],
+    lire: Callable[[str], str] = partial(lire_page, heures=168), lire_baidu: Callable[[], str] = baidu.lire_page,
+) -> dict[date, dict[str, list[Tendance]]]:
+    """Tendances de plusieurs jours, en une seule lecture par pays.
+
+    Un pays en panne est laissé de côté ; la France est indispensable. Baidu ne connaît que le moment présent : sa liste
+    va à `jour_chine` seulement.
+    """
+    resultats: dict[date, dict[str, list[Tendance]]] = {jour: {} for jour in jours}
     refus = 0
     for pays in PAYS:
         while True:
             try:
-                resultat[pays] = extraire(lire(pays), pays, jour)
+                page = lire(pays)
+                for jour, resultat in resultats.items():
+                    if tendances := extraire(page, pays, jour):
+                        resultat[pays] = tendances
                 refus = 0
             except Refus as e:
                 refus += 1
@@ -138,15 +154,16 @@ def collecter(
             journal.warning("Google ne répond plus : collecte arrêtée à %s.", pays)
             break
         attendre(PAUSE)
-    resultat = {p: t for p, t in resultat.items() if t}
-    if FRANCE not in resultat or len(resultat) < PAYS_MINIMUM:
-        raise ErreurTendances(f"Collecte insuffisante : {len(resultat)} pays, France {'lue' if FRANCE in resultat else 'absente'}.")
-    try:
-        resultat[baidu.CHINE] = [Tendance(baidu.CHINE, nom, score) for nom, score in baidu.extraire(lire_baidu())]
-    except (OSError, ValueError, LookupError, TypeError) as e:
-        journal.warning("Chine laissée de côté (%s : %s).", type(e).__name__, e)
-    journal.info("Tendances lues dans %d pays%s.", len(resultat), ", dont la Chine" if baidu.CHINE in resultat else "")
-    return resultat
+    for jour, resultat in resultats.items():
+        if FRANCE not in resultat or len(resultat) < PAYS_MINIMUM:
+            raise ErreurTendances(f"Collecte insuffisante : {len(resultat)} pays, France {'lue' if FRANCE in resultat else 'absente'}.")
+        if jour == jour_chine:
+            try:
+                resultat[baidu.CHINE] = [Tendance(baidu.CHINE, nom, score) for nom, score in baidu.extraire(lire_baidu())]
+            except (OSError, ValueError, LookupError, TypeError) as e:
+                journal.warning("Chine laissée de côté (%s : %s).", type(e).__name__, e)
+        journal.info("Tendances du %s lues dans %d pays%s.", jour, len(resultat), ", dont la Chine" if baidu.CHINE in resultat else "")
+    return resultats
 
 
 def cle(nom: str) -> str:

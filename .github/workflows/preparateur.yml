@@ -21,6 +21,10 @@ on:
         description: "Mode normal : refaire le journal même s'il est déjà déposé."
         type: boolean
         default: false
+      jours:
+        description: "Mode normal : jours à refaire (2026-12-23;2026-12-24), parmi les six derniers. Vide : la veille."
+        type: string
+        default: ""
       recherche:
         description: "Mode essai-youtube : sujets à chercher, séparés par des points-virgules."
         type: string
@@ -76,9 +80,10 @@ jobs:
           MODE: ${{ inputs.mode || 'normal' }}
           RECHERCHE: ${{ inputs.recherche }}
           REFAIRE: ${{ inputs.refaire }}
+          JOURS: ${{ inputs.jours }}
           PROGRAMME: ${{ github.event_name == 'schedule' }}
         run: |
-          arguments=(--mode "$MODE" --recherche "$RECHERCHE")
+          arguments=(--mode "$MODE" --recherche "$RECHERCHE" --jours "$JOURS")
           if [ "$REFAIRE" = "true" ]; then arguments+=(--refaire); fi
           if [ "$PROGRAMME" = "true" ]; then arguments+=(--programme); fi
           python -m sentinelle.cli "${arguments[@]}"

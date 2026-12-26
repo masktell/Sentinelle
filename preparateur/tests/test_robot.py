@@ -83,6 +83,20 @@ def test_collecte_garde_ce_qui_est_lu_quand_google_bloque():
     assert len(tendances.collecter(JOUR, lambda _: None, lire, page_baidu)) == 41
 
 
+def test_plusieurs_jours_sont_lus_en_une_fois_et_la_chine_va_au_dernier():
+    veille, lus = date(2026, 12, 22), []
+
+    def lire(pays):
+        lus.append(pays)
+        ligne = lambda nom, jour: [nom, None, "", [int(datetime(2026, 12, jour, 12, tzinfo=timezone.utc).timestamp())], None, None, 100, None, 100, []]
+        return f"AF_initDataCallback({{key: 'ds:0', data:{json.dumps([None, [ligne('a', 22), ligne('b', 23)]])}, sideChannel"
+
+    lu = tendances.collecter_jours([veille, JOUR], JOUR, lambda _: None, lire, page_baidu)
+    assert len(lus) == len(tendances.PAYS)
+    assert [t.nom for t in lu[veille]["FR"]] == ["a"] and [t.nom for t in lu[JOUR]["FR"]] == ["b"]
+    assert "CN" in lu[JOUR] and "CN" not in lu[veille]
+
+
 def test_collecte_sans_la_france_echoue():
     def lire(pays):
         if pays == "FR":
@@ -610,7 +624,7 @@ def robot(monkeypatch, tmp_path):
         collectes.append(jour)
         return {"FR": [Tendance("FR", f"sujet du {jour}", 10, ("lié",))]}
 
-    def lancer(jour_du_mois, panne=None, rates=None):
+    def lancer(jour_du_mois, panne=None, rates=None, choisis=()):
         def preparer(ia_, presse, sujets, jour, maintenant, youtube):
             if panne and (rates is None or jour.day in rates):
                 raise panne
@@ -624,11 +638,12 @@ def robot(monkeypatch, tmp_path):
         deposes.clear()
         monkeypatch.setattr(cli, "IaClaude", FauxClaude)
         monkeypatch.setattr(cli, "preparer", preparer)
-        cli.preparer_journaux(FauxDepot(""), ia.MODELE, False, tmp_path, datetime(2026, 12, jour_du_mois, 3, tzinfo=timezone.utc))
+        cli.preparer_journaux(FauxDepot(""), ia.MODELE, False, tmp_path, datetime(2026, 12, jour_du_mois, 3, tzinfo=timezone.utc), choisis)
         return [nom[:10] for nom, _ in deposes if not nom.startswith("index")]
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     monkeypatch.setattr(cli, "collecter", collecter)
+    monkeypatch.setattr(cli, "collecter_jours", lambda jours, chine, _: {j: collecter(j, _) for j in jours})
     return SimpleNamespace(lancer=lancer, deposes=deposes, collectes=collectes, attente=Attente(tmp_path / "attente"))
 
 
@@ -649,6 +664,21 @@ def test_un_journal_est_compare_a_celui_de_la_veille(robot):
         return robot.deposes[0][1].get("veille")
 
     assert [veille(j) for j in (25, 26, 28)] == [None, {"france": [1], "monde": []}, None]
+
+
+def test_les_jours_choisis_sont_refaits_du_plus_ancien_au_plus_recent(robot):
+    robot.lancer(26)
+    choisis = cli.lire_jours("2026-12-25; 2026-12-23;2026-12-24", date(2026, 12, 25))
+    assert robot.lancer(26, choisis=choisis) == ["2026-12-23", "2026-12-24", "2026-12-25"]
+    journaux = [contenu for nom, contenu in robot.deposes if not nom.startswith("index")]
+    assert [j.get("veille") for j in journaux] == [None, {"france": [1], "monde": []}, {"france": [1], "monde": []}]
+    assert robot.attente.jours() == []
+
+
+@pytest.mark.parametrize("texte", ["hier", "2026-12-26", "2026-12-10"])
+def test_un_jour_illisible_ou_hors_de_portee_est_refuse(texte):
+    with pytest.raises(cli.ErreurConfiguration):
+        cli.lire_jours(texte, date(2026, 12, 25))
 
 
 def test_un_echec_est_signale_a_l_application_jusqu_au_prochain_journal(robot):

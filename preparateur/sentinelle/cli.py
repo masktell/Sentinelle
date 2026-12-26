@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 import time
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from .edition import classement, comparer, en_json, fichier_index, fichier_jour,
 from .etat import charger, enregistrer
 from .ia import MODELE, TARIFS, Compteur, ErreurIA, IaClaude, PlafondAtteint
 from .pcloud import DepotPcloud, ErreurDepot
-from .tendances import PARIS, ErreurTendances, collecter, reunir
+from .tendances import PARIS, ErreurTendances, collecter, collecter_jours, reunir
 from .youtube import YouTube
 
 HEURE = 3  # heure de Paris ; avant, les recherches de la veille ne sont pas encore complètes
@@ -42,6 +43,17 @@ def trop_tot(maintenant: datetime) -> bool:
     return maintenant.astimezone(PARIS).hour < HEURE
 
 
+def lire_jours(texte: str, veille: date) -> list[date]:
+    """Les jours écrits « 2026-12-23;2026-12-24 ». Google ne garde que sept jours."""
+    try:
+        jours = sorted({date.fromisoformat(j.strip()) for j in texte.split(";") if j.strip()})
+    except ValueError:
+        raise ErreurConfiguration("Les jours s'écrivent AAAA-MM-JJ, séparés par des points-virgules.") from None
+    if jours and not veille - timedelta(days=5) <= jours[0] <= jours[-1] <= veille:
+        raise ErreurConfiguration(f"Les jours à refaire vont du {veille - timedelta(days=5)} au {veille}.")
+    return jours
+
+
 def _secret(nom: str) -> str:
     valeur = os.environ.get(nom, "").strip()
     if not valeur:
@@ -56,8 +68,9 @@ def essayer_tendances(jour: date) -> None:
     journal.info("%d recherches différentes. Les plus fréquentes : %s.", len(sujets), " ; ".join(s.nom for s in sujets[:15]))
 
 
-def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE, recherche: str = "", programme: bool = False) -> None:
+def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE, recherche: str = "", programme: bool = False, jours: str = "") -> None:
     maintenant = datetime.now(timezone.utc)
+    choisis = lire_jours(jours, jour_couvert(maintenant))
     if programme and trop_tot(maintenant):
         journal.info("Avant %d h, heure de Paris : un prochain passage fera le journal.", HEURE)
         return
@@ -79,13 +92,15 @@ def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE, reche
         journal.info("Fichier %s déposé sur pCloud.", nom)
         return
 
-    preparer_journaux(depot, modele, refaire, racine / "donnees", maintenant)
+    preparer_journaux(depot, modele, refaire, racine / "donnees", maintenant, choisis)
 
 
-def preparer_journaux(depot: DepotPcloud, modele: str, refaire: bool, donnees: Path, maintenant: datetime) -> None:
+def preparer_journaux(
+    depot: DepotPcloud, modele: str, refaire: bool, donnees: Path, maintenant: datetime, choisis: Sequence[date] = (),
+) -> None:
     """Prépare les journaux. Un échec est signalé à l'application, par une alerte que le prochain journal réussi efface."""
     try:
-        _preparer_journaux(depot, modele, refaire, donnees, maintenant)
+        _preparer_journaux(depot, modele, refaire, donnees, maintenant, choisis)
     except Exception as e:
         raison = "credit" if credit_epuise(e) else "plafond" if isinstance(e, PlafondAtteint) else "panne"
         alerte = {"raison": raison, "jours": [j.isoformat() for j in Attente(donnees / "attente").jours()]}
@@ -96,9 +111,12 @@ def preparer_journaux(depot: DepotPcloud, modele: str, refaire: bool, donnees: P
         raise
 
 
-def _preparer_journaux(depot: DepotPcloud, modele: str, refaire: bool, donnees: Path, maintenant: datetime) -> None:
+def _preparer_journaux(
+    depot: DepotPcloud, modele: str, refaire: bool, donnees: Path, maintenant: datetime, choisis: Sequence[date],
+) -> None:
     """Le journal de la veille, puis ceux des jours ratés, du plus récent au plus ancien.
 
+    Les jours choisis sont refaits du plus ancien au plus récent : chacun se compare ainsi à sa veille.
     Les recherches de la veille sont mises à l'abri avant toute demande à l'IA. Un jour raté reste en attente.
     """
     debut = time.monotonic()
@@ -106,7 +124,10 @@ def _preparer_journaux(depot: DepotPcloud, modele: str, refaire: bool, donnees: 
     etat = charger(chemin)
     veille = jour_couvert(maintenant)
     erreur: Exception | None = None
-    if veille.isoformat() in etat.jours and not refaire:
+    if choisis:
+        for jour, tendances in collecter_jours(list(choisis), veille, time.sleep).items():
+            attente.garder(jour, tendances)
+    elif veille.isoformat() in etat.jours and not refaire:
         journal.info("Le journal du %s est déjà déposé.", veille)
     elif veille not in attente.jours():
         try:
@@ -114,7 +135,7 @@ def _preparer_journaux(depot: DepotPcloud, modele: str, refaire: bool, donnees: 
         except ErreurTendances as e:
             journal.error("Recherches du %s impossibles à relever : %s", veille, e)
             erreur = e
-    jours = attente.jours()
+    jours = [*sorted(choisis), *(j for j in attente.jours() if j not in choisis)]
     if jours:
         mois = f"{maintenant:%Y-%m}"
         avant = etat.depenses.get(mois, 0.0)
@@ -182,12 +203,13 @@ def main() -> int:
     analyse.add_argument("--modele", choices=sorted(TARIFS), default=MODELE)
     analyse.add_argument("--refaire", action="store_true", help="refait le journal du jour même s'il est déjà déposé")
     analyse.add_argument("--programme", action="store_true", help="lancement automatique : ne fait rien avant 3 h, heure de Paris")
+    analyse.add_argument("--jours", default="", help="normal : jours à refaire, séparés par des points-virgules")
     analyse.add_argument("--recherche", default="", help="essai-youtube : sujets à chercher, séparés par des points-virgules")
     options = analyse.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
-        executer(options.mode, options.modele, options.refaire, recherche=options.recherche, programme=options.programme)
+        executer(options.mode, options.modele, options.refaire, recherche=options.recherche, programme=options.programme, jours=options.jours)
     except (ErreurConfiguration, ErreurDepot, ErreurTendances, ErreurIA, PlafondAtteint, anthropic.APIError) as e:
         if credit_epuise(e):
             journal.error("Le crédit Claude est épuisé. Une fois rechargé, les journaux en attente seront faits au prochain passage.")
