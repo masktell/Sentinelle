@@ -1,6 +1,7 @@
 """Tests sans réseau ni clé."""
 import io
 import json
+import re
 import time
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
@@ -382,15 +383,20 @@ def test_youtube_s_arrete_au_premier_refus_mais_pas_apres_une_panne():
 class FausseIa:
     """Répond selon la demande ; `fiches` : nom de l'événement -> fiche ou liste de fiches successives."""
 
-    def __init__(self, groupes=None, fiches=None, doublons=(), suites=()):
+    def __init__(self, groupes=None, fiches=None, doublons=(), suites=(), sans_preuve=()):
         self.groupes, self.fiches, self.doublons, self.ecrites = groupes, fiches or {}, list(doublons), []
-        self.suites = suites
+        self.suites, self.sans_preuve = suites, sans_preuve
 
     def demander(self, systeme, message, schema):
         if schema is redaction.SCHEMA_SUITES:
             if self.suites is None:
                 raise ia.ErreurIA("panne")
             return {"suites": [{"hier": h, "aujourdhui": a} for h, a in self.suites]}
+        if schema is redaction.SCHEMA_PREUVES:
+            if self.sans_preuve is None:
+                raise ia.ErreurIA("panne")
+            articles_ = re.findall(r"^(\d+)\. Tapé .*\n.*\n.*\n   Article : (.*?) — ", message, re.MULTILINE)
+            return {"sujets": [{"numero": int(n), "preuve": "rien", "prouve": titre not in self.sans_preuve} for n, titre in articles_]}
         if schema is redaction.SCHEMA_GROUPES:
             return self.groupes or {"evenements": [], "pratiques": []}
         if schema is redaction.SCHEMA_DOUBLONS:
@@ -581,6 +587,32 @@ def test_photo_et_video_accompagnent_la_fiche():
     assert avec["video"] == {"url": VIDEO.url, "titre": VIDEO.titre, "site": "YouTube", "vignette": VIDEO.vignette, "duree": 60, "verticale": True}
     assert seule(1, None)["image"] == {"url": VIDEO.vignette, "site": "YouTube"}
     assert seule(9, None)["video"] is None and seule(0, None)["image"] == LIBRE
+
+
+def test_un_sujet_sans_lien_prouve_laisse_sa_place():
+    e = edition.preparer(FausseIa(sans_preuve=("s1", "s10")), FaussePresse(), sujets_france(13), JOUR, MAINTENANT)
+    assert [x.nom for x in e.france()] == ["s0", *(f"s{i}" for i in range(2, 10)), "s11"]
+    assert {"nom": "s1", "volume": 999, "raison": "lien non prouvé : rien"} in e.ecartes
+
+
+def test_une_verification_en_panne_garde_les_sujets():
+    e = edition.preparer(FausseIa(sans_preuve=None), FaussePresse(), sujets_france(3), JOUR, MAINTENANT)
+    assert len(e.france()) == 3
+
+
+def test_l_ia_juge_le_lien_avec_les_recherches_liees():
+    messages = []
+
+    class Juge:
+        def demander(self, systeme, message, schema):
+            messages.append(message)
+            return {"sujets": [{"numero": 1, "preuve": "une année", "prouve": False}, {"numero": 2, "preuve": "", "prouve": True}, {"numero": 9, "preuve": "", "prouve": False}]}
+
+    sujets = [Sujet("2027", {"BG": 5, "CO": 9}, requetes=["calendar 2027"]), Sujet("police", {"SG": 5}, requetes=["bus driver shot"])]
+    evenements, _ = redaction.regrouper(FausseIa(), sujets, JOUR)
+    assert redaction.sans_preuve(Juge(), [(e, "Titre — bref") for e in evenements], JOUR) == {0: "une année"}
+    assert "1. Tapé : 2027\n   Lié : calendar 2027\n   Pays : CO BG\n   Article : Titre — bref" in messages[0]
+    assert redaction.sans_preuve(Juge(), [], JOUR) == {} and len(messages) == 1
 
 
 def test_un_sujet_sans_aucune_photo_laisse_sa_place():

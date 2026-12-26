@@ -43,6 +43,8 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 **Langue.** Le robot mesure la part de petits mots français dans chaque fiche. Une fiche écrite dans une autre langue est refaite ; si elle ne l'est toujours pas en français, le sujet suivant prend sa place.
 
+**Preuve du lien.** Un mot vague (« 2027 », « clima ») peut mener à une actualité que personne ne cherchait. Une fois les fiches écrites, l'IA compare chaque article aux mots tapés, aux recherches liées données par Google et aux pays. Sans preuve, le sujet est écarté et le suivant prend sa place. La raison est dans `ecartes`.
+
 **Lieux et ampleur.** L'IA donne les pays où le fait se passe, trois au plus (`lieux`). Une carte de « Monde » les affiche à côté de la catégorie, et en dessous le total des recherches (`volume_monde`), calculé sur les 100 premières recherches de chaque pays étranger. La liste des pays est dans le volet « Recherches et pays ».
 
 **Regroupement.** L'IA reçoit 210 recherches au plus : les 90 plus fréquentes en France et 120 du monde, c'est-à-dire les plus fréquentes par habitant et les expressions communes à beaucoup de pays (« clint eastwood »). Pour chaque événement, elle donne des mots-clés ; le robot y rattache ensuite les formulations trop rares pour lui avoir été soumises. Après la rédaction, une seconde vérification réunit les fiches qui racontent la même histoire.

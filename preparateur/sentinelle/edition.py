@@ -11,13 +11,13 @@ from datetime import date, datetime, timezone
 
 from .articles import Presse
 from .ia import ErreurIA, Ia, PlafondAtteint
-from .redaction import Evenement, doublons, ecrire, regrouper, suites
+from .redaction import Evenement, doublons, ecrire, regrouper, sans_preuve, suites
 from .tendances import Sujet, a_classer, a_classer_monde, hors_france, total
 from .youtube import YouTube
 
 VERSION = 1
 FICHES = 10  # par liste
-TOURS = 6  # une fiche écartée est remplacée au tour suivant
+TOURS = 8  # une fiche écartée est remplacée au tour suivant
 PARALLELE = 4
 LIEUX = 3  # pays nommés sur une fiche
 
@@ -69,6 +69,7 @@ def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: 
                 edition.ecarter(e, resultat)
             else:
                 edition.fiches[id(e)] = resultat
+        _verifier(ia, edition, [e for e in a_ecrire if id(e) in edition.fiches], jour)
         _fusionner(ia, edition)
     # Retirer un sujet en ferait monter un autre, sans fiche lui aussi : seuls restent les sujets écrits.
     for e in [e for e in edition.choisis() if id(e) not in edition.fiches]:
@@ -121,10 +122,25 @@ def _lieux(codes: list[str]) -> list[str]:
     return list(dict.fromkeys("GB" if c == "UK" else c for c in propres if re.fullmatch("[A-Z]{2}", c)))[:LIEUX]
 
 
+def _verifier(ia: Ia, edition: Edition, ecrits: list[Evenement], jour: date) -> None:
+    """Écarte les sujets dont rien ne prouve le lien entre les mots tapés et l'événement raconté."""
+    try:
+        manques = sans_preuve(ia, [(e, _resume(edition, e)) for e in ecrits], jour)
+    except ErreurIA as erreur:
+        journal.warning("Vérification des liens impossible : %s.", erreur)
+        return
+    for i, manque in manques.items():
+        edition.ecarter(ecrits[i], f"lien non prouvé : {manque}")
+
+
+def _resume(edition: Edition, e: Evenement) -> str:
+    return f"{edition.fiches[id(e)]['titre']} — {edition.fiches[id(e)]['en_bref']}"
+
+
 def _fusionner(ia: Ia, edition: Edition) -> None:
     """Réunit les fiches qui racontent la même histoire ; la plus cherchée est gardée."""
     ecrits = [e for e in edition.choisis() if id(e) in edition.fiches]
-    resumes = [f"{edition.fiches[id(e)]['titre']} — {edition.fiches[id(e)]['en_bref']}" for e in ecrits]
+    resumes = [_resume(edition, e) for e in ecrits]
     try:
         groupes = doublons(ia, resumes)
     except ErreurIA as erreur:
@@ -142,7 +158,7 @@ def _fusionner(ia: Ia, edition: Edition) -> None:
 def classement(edition: Edition) -> dict[str, list[str]]:
     """Titre et résumé des sujets de chaque liste, dans l'ordre : de quoi les reconnaître le lendemain."""
     def resumer(liste: list[Evenement]) -> list[str]:
-        return [f"{edition.fiches[id(e)]['titre']} — {edition.fiches[id(e)]['en_bref']}" for e in liste]
+        return [_resume(edition, e) for e in liste]
 
     return {"france": resumer(edition.france()), "monde": resumer(edition.monde())}
 
