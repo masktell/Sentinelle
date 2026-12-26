@@ -8,7 +8,7 @@ Un robot relève les recherches Google les plus fréquentes de la veille, lit la
 
 - **France** : les 10 sujets les plus cherchés en France.
 - **Monde** : les 10 sujets les plus cherchés par habitant, tous pays additionnés, sans ceux de la liste France. Un petit pays y pèse autant qu'un grand. Chaque carte indique où l'événement se passe et le total des recherches.
-- **Évolution** : un article déjà présent la veille porte une pastille avec les places gagnées (+2, en vert) ou perdues (−1, en rouge).
+- **Évolution** : un nouvel article porte une pastille « New » bleue ; un article déjà présent la veille, une pastille avec les places gagnées (+2, en vert) ou perdues (−1, en rouge).
 - **Une fiche** : une photo, le fait en bref, pourquoi on en parle, un article de deux minutes, parfois une vidéo d'une minute au plus à regarder sur place, et les sources à ouvrir.
 - **Un événement = une fiche** : un match cherché sous vingt noms et en dix langues n'apparaît qu'une fois.
 - **Calendrier** : toucher la date pour ouvrir n'importe quel journal passé.

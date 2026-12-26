@@ -138,16 +138,19 @@ class EcransTest {
     }
 
     @Test
-    fun `un sujet deja la la veille porte ses places gagnees ou perdues`() {
+    fun `chaque sujet porte son evolution depuis la veille`() {
         ouvrir()
         fun voir(rubrique: Rubrique, i: Int, signe: String, description: String) {
             val titre = exemple.liste(rubrique)[i].titre
             ecran.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(titre))
             ecran.onNode(hasText(titre) and hasText(signe) and hasContentDescription(description)).assertExists()
         }
-        ecran.onNode(hasText(exemple.liste(Rubrique.FRANCE)[0].titre) and hasContentDescription("hier", substring = true)).assertDoesNotExist()
+        voir(Rubrique.FRANCE, 0, "New", "nouveau sujet")
         voir(Rubrique.FRANCE, 1, "−1", "1 place de moins qu’hier")
         voir(Rubrique.FRANCE, 2, "+2", "2 places de mieux qu’hier")
+        val passe = hasText(exemple.liste(Rubrique.FRANCE)[3].titre)
+        ecran.onNode(hasScrollToNodeAction()).performScrollToNode(passe)
+        ecran.onNode(passe and (hasText("New") or hasContentDescription("hier", substring = true))).assertDoesNotExist()
         voir(Rubrique.FRANCE, 7, "=", "même place qu’hier")
         ecran.onNode(hasText("Monde") and isSelectable()).performClick()
         voir(Rubrique.MONDE, 0, "+2", "2 places de mieux qu’hier")

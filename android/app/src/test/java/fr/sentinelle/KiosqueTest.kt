@@ -11,6 +11,8 @@ import fr.sentinelle.donnees.Veille
 import java.io.File
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Rule
@@ -35,6 +37,15 @@ class KiosqueTest {
         val avec = sans.copy(veille = Veille(listOf(3, null, 1, 4), listOf(1)))
         assertEquals(listOf(2, null, -2, 0, null), (0..4).map { avec.evolution(Rubrique.FRANCE, it) })
         assertEquals(0, avec.evolution(Rubrique.MONDE, 0))
+    }
+
+    @Test
+    fun `un sujet est nouveau s'il n'etait dans aucune liste la veille`() {
+        val sans = FORMAT.decodeFromString<Journal>(journal("2026-12-23"))
+        assertFalse(sans.nouveau(Rubrique.FRANCE, 0))
+        val veille = FORMAT.decodeFromString<Veille>("""{"france":[null,2,null],"monde":[null],"ailleurs":{"france":[true,false,false],"monde":[false]}}""")
+        assertEquals(listOf(false, false, true), (0..2).map { sans.copy(veille = veille).nouveau(Rubrique.FRANCE, it) })
+        assertTrue(sans.copy(veille = veille).nouveau(Rubrique.MONDE, 0))
     }
 
     @get:Rule val temporaire = TemporaryFolder()

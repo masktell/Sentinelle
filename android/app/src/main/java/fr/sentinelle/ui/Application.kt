@@ -81,6 +81,7 @@ private const val RYTHME = 4
 private val HAUSSE = Color(0xFF1B8743)
 private val BAISSE = Color(0xFFC93434)
 private val STABLE = Color(0xFF55555E)
+private val NOUVEAU = Color(0xFF2563EB)
 /** Les visages sont plutôt en haut d'une photo : on coupe surtout le bas. */
 private val CADRAGE = BiasAlignment(0f, -0.4f)
 
@@ -169,8 +170,8 @@ fun EcranListe(
             LazyColumn(Modifier.fillMaxSize(), rememberLazyListState(), contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
                 itemsIndexed(fiches) { i, fiche ->
                     val grande = i % RYTHME == 0
-                    val evolution = journal?.evolution(rubrique, i)
-                    if (grande) GrandeCarte(fiche, rubrique, evolution) { onFiche(i) } else Ligne(fiche, rubrique, evolution) { onFiche(i) }
+                    val marque = journal?.let { marque(it, rubrique, i) }
+                    if (grande) GrandeCarte(fiche, rubrique, marque) { onFiche(i) } else Ligne(fiche, rubrique, marque) { onFiche(i) }
                     if (!grande && (i + 1) % RYTHME != 0 && i < fiches.lastIndex) HorizontalDivider(Modifier.padding(horizontal = MARGE))
                 }
             }
@@ -179,20 +180,20 @@ fun EcranListe(
 }
 
 @Composable
-private fun GrandeCarte(fiche: Fiche, rubrique: Rubrique, evolution: Int?, onClic: () -> Unit) = Column(
+private fun GrandeCarte(fiche: Fiche, rubrique: Rubrique, marque: Marque?, onClic: () -> Unit) = Column(
     Modifier.fillMaxWidth().clickable(onClick = onClic).semantics(mergeDescendants = true) {}.padding(MARGE, 12.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     Box(Modifier.padding(bottom = 4.dp)) {
         Photo(fiche, Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(FORME), 52.dp)
-        if (evolution != null) Pastille(evolution, Modifier.align(Alignment.TopEnd).padding(12.dp), 17)
+        if (marque != null) Pastille(marque, Modifier.align(Alignment.TopEnd).padding(12.dp), 17)
     }
     Repere(fiche, rubrique)
     Text(fiche.titre, fontSize = 25.sp, lineHeight = 31.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
-private fun Ligne(fiche: Fiche, rubrique: Rubrique, evolution: Int?, onClic: () -> Unit) = Row(
+private fun Ligne(fiche: Fiche, rubrique: Rubrique, marque: Marque?, onClic: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(onClick = onClic).semantics(mergeDescendants = true) {}.padding(MARGE, 16.dp),
     horizontalArrangement = Arrangement.spacedBy(16.dp),
 ) {
@@ -202,25 +203,31 @@ private fun Ligne(fiche: Fiche, rubrique: Rubrique, evolution: Int?, onClic: () 
     }
     Box {
         Photo(fiche, Modifier.size(104.dp).clip(FORME_VIGNETTE), 32.dp)
-        if (evolution != null) Pastille(evolution, Modifier.align(Alignment.TopEnd).padding(6.dp), 13)
+        if (marque != null) Pastille(marque, Modifier.align(Alignment.TopEnd).padding(6.dp), 13)
     }
 }
 
-/** Au coin d'un sujet déjà là la veille : « +2 » en vert, « −1 » en rouge, « = » en gris à la même place. */
-@Composable
-private fun Pastille(evolution: Int, modifier: Modifier, taille: Int) {
+private class Marque(val signe: String, val couleur: Color, val description: String)
+
+/** « New » en bleu pour un nouveau sujet ; sinon « +2 » en vert, « −1 » en rouge, « = » en gris à la même place que la veille. */
+private fun marque(journal: Journal, rubrique: Rubrique, i: Int): Marque? {
+    val evolution = journal.evolution(rubrique, i) ?: return if (journal.nouveau(rubrique, i)) Marque("New", NOUVEAU, "nouveau sujet") else null
     val nombre = abs(evolution)
     val places = if (nombre > 1) "$nombre places" else "1 place"
-    val (signe, couleur, description) = when {
-        evolution > 0 -> Triple("+$nombre", HAUSSE, "$places de mieux qu’hier")
-        evolution < 0 -> Triple("−$nombre", BAISSE, "$places de moins qu’hier")
-        else -> Triple("=", STABLE, "même place qu’hier")
+    return when {
+        evolution > 0 -> Marque("+$nombre", HAUSSE, "$places de mieux qu’hier")
+        evolution < 0 -> Marque("−$nombre", BAISSE, "$places de moins qu’hier")
+        else -> Marque("=", STABLE, "même place qu’hier")
     }
-    Text(
-        signe, modifier.clip(CircleShape).background(couleur).padding((taille * 0.6f).dp, (taille * 0.2f).dp).semantics { contentDescription = description },
-        fontSize = taille.sp, lineHeight = (taille * 1.3f).sp, fontWeight = FontWeight.Bold, color = Color.White,
-    )
 }
+
+@Composable
+private fun Pastille(marque: Marque, modifier: Modifier, taille: Int) = Text(
+    marque.signe,
+    modifier.clip(CircleShape).background(marque.couleur).padding((taille * 0.6f).dp, (taille * 0.2f).dp)
+        .semantics { contentDescription = marque.description },
+    fontSize = taille.sp, lineHeight = (taille * 1.3f).sp, fontWeight = FontWeight.Bold, color = Color.White,
+)
 
 /** Genre et recherches en France ; pour le monde, où l'événement se passe, puis en dessous les recherches de tous les pays. */
 @Composable
