@@ -34,6 +34,8 @@ class KiosqueTest {
         assertEquals(listOf("", "+3", "−2", "="), listOf(null, 5, 2, 4).zip(listOf(1, 2, 4, 4)) { hier, rang -> Place(rang, hier).signe })
         val sans = FORMAT.decodeFromString<Journal>(journal("2026-12-23"))
         assertEquals(emptyList<Place>(), sans.places(Rubrique.FRANCE))
+        val passe = FORMAT.decodeFromString<Veille>("""{"france":[null,null],"monde":[],"ailleurs":{"france":[true,false],"monde":[]}}""")
+        assertEquals(listOf(false to "", true to ""), sans.copy(veille = passe).places(Rubrique.FRANCE).map { it.nouveau to it.signe })
         assertEquals(listOf(Place(1, 2), Place(2, null)), sans.copy(veille = Veille(listOf(2, null), emptyList())).places(Rubrique.FRANCE))
     }
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -13,6 +14,10 @@ from .youtube import Video
 
 CATEGORIES = ("politique", "international", "economie", "societe", "faits_divers", "sport", "culture", "sciences", "sante", "tech", "meteo")
 LONGUEUR_MOT_CLE = 6  # caractères ; un mot plus court se retrouverait partout
+# Petits mots propres au français : entre 11 % et 25 % des mots d'un texte français, presque aucun dans une autre langue.
+MOTS_FRANCAIS = frozenset("le les des du une et est au aux dans pour par qui sur il elle avec pas plus ce cette ces ses ont été sont".split())
+PART_FRANCAISE = 0.06
+MOTS_MINIMUM = 20  # un texte plus court ne permet pas de juger
 MOIS = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
 
 journal = logging.getLogger(__name__)
@@ -168,6 +173,8 @@ def _evenement(membres: list[Sujet], nom: str, requetes: list[tuple[str, str]]) 
 _ECRIRE = """Tu es journaliste. Beaucoup de gens ont cherché ce sujet sur Google le {jour}, et ton lecteur veut comprendre \
 pourquoi. Il lit le soir, n'y connaît rien et n'a que deux minutes. Écris en français simple, à partir des SEULS articles fournis.
 
+Langue : tout est en français (titre, en_bref, pourquoi, article), même si les articles sont tous dans une autre langue.
+
 Exactitude :
 - N'écris que ce que les articles disent. Rien de mémoire : ni date, ni chiffre, ni fonction, ni contexte ajouté.
 - Si les articles se contredisent, dis-le. Une accusation reste une accusation (« est soupçonné de »).
@@ -224,7 +231,14 @@ def controler(fiche: dict, nombre_articles: int) -> list[str]:
         defauts.append("l'article doit avoir 3 à 5 paragraphes")
     if not {n for n in fiche["sources_utilisees"] if 1 <= n <= nombre_articles}:
         defauts.append("aucune source citée")
+    if not all(map(en_francais, (f"{fiche['titre']} {fiche['en_bref']} {fiche['pourquoi']}", " ".join(fiche["article"])))):
+        defauts.append("texte dans une autre langue : tout doit être écrit en français")
     return defauts
+
+
+def en_francais(texte: str) -> bool:
+    mots = re.findall(r"\w+", texte.lower())
+    return len(mots) < MOTS_MINIMUM or sum(m in MOTS_FRANCAIS for m in mots) / len(mots) >= PART_FRANCAISE
 
 
 # --- Doublons ---------------------------------------------------------------

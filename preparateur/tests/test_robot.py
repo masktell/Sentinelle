@@ -366,7 +366,8 @@ class FausseIa:
             return {"groupes": self.doublons.pop(0) if self.doublons else []}
         nom = message.splitlines()[0].removeprefix("SUJET : ")
         self.ecrites.append(nom)
-        return self.fiches.get(nom) or fiche(nom)
+        reponse = self.fiches.get(nom) or fiche(nom)
+        return reponse.pop(0) if isinstance(reponse, list) else reponse
 
 
 def fiche(titre, **autres):
@@ -466,7 +467,15 @@ def test_chaque_sujet_connait_sa_place_de_la_veille():
     assert "veille" not in json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])
     # Les numéros inconnus ou répétés sont ignorés.
     edition.comparer(FausseIa(suites=[(4, 1), (1, 3), (1, 2), (9, 2), (2, 0)]), e, {"france": ["w", "x", "y", "z"], "monde": []})
-    assert json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["veille"] == {"france": [4, None, 1], "monde": []}
+    assert json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["veille"] == {
+        "france": [4, None, 1], "monde": [], "ailleurs": {"france": [False] * 3, "monde": []},
+    }
+
+
+def test_un_sujet_passe_d_une_liste_a_l_autre_n_est_pas_nouveau():
+    e = edition.preparer(FausseIa(), FaussePresse(), [*sujets_france(1), tete("film", {"US": 5})], JOUR, MAINTENANT)
+    edition.comparer(FausseIa(suites=[(2, 2)]), e, {"france": ["w", "film"], "monde": ["z"]})
+    assert e.veille == {"france": [None], "monde": [None], "ailleurs": {"france": [False], "monde": [True]}}
 
 
 def test_une_comparaison_en_panne_laisse_le_journal_paraitre():
@@ -481,6 +490,31 @@ def test_fiche_incomplete_refaite_une_fois_puis_abandonnee():
     with pytest.raises(ia.ErreurIA):
         redaction.ecrire(client, e, FaussePresse().lire([("x", "fr")], MAINTENANT), JOUR)
     assert client.ecrites == ["X", "X"]
+
+
+SUEDOIS = "Under Bingolottos uppesittarkväll den 23 december gick det inte att rätta digitala lotter i appen, och många sökte efter hur de gör det."
+FRANCAIS = "Pendant la soirée du 23 décembre, les joueurs n'ont pas pu vérifier leurs tickets dans l'application, et des milliers de personnes ont cherché une solution."
+
+
+@pytest.mark.parametrize("champ", ["en_bref", "article"])
+def test_une_fiche_ecrite_dans_une_autre_langue_est_refaite_en_francais(champ):
+    def version(texte):
+        return fiche("X", **{champ: [texte] * 3 if champ == "article" else texte})
+
+    e, lus = redaction.Evenement("X", {"SE": 1}, ["x"]), FaussePresse().lire([("x", "fr")], MAINTENANT)
+    client = FausseIa(fiches={"X": [version(SUEDOIS), version(FRANCAIS)]})
+    assert redaction.ecrire(client, e, lus, JOUR) == version(FRANCAIS)
+    assert client.ecrites == ["X", "X"]
+    with pytest.raises(ia.ErreurIA):
+        redaction.ecrire(FausseIa(fiches={"X": version(SUEDOIS)}), e, lus, JOUR)
+
+
+@pytest.mark.parametrize("texte", [
+    SUEDOIS, "El presidente del gobierno ha dicho que la situación en las provincias del norte es muy grave y que no hay una solución para los vecinos.",
+    "The government said on Friday that the situation in the northern provinces is serious and that there is no quick solution for the residents.",
+])
+def test_les_autres_langues_sont_reconnues(texte):
+    assert not redaction.en_francais(texte) and redaction.en_francais(FRANCAIS)
 
 
 def test_photo_et_video_accompagnent_la_fiche():
@@ -658,12 +692,15 @@ def test_les_jours_sans_credit_sont_tous_faits_apres_la_recharge(robot):
     assert robot.lancer(28) == []
 
 
+DEJA_PREMIER = {"france": [1], "monde": [], "ailleurs": {"france": [False], "monde": []}}
+
+
 def test_un_journal_est_compare_a_celui_de_la_veille(robot):
     def veille(jour):
         robot.lancer(jour)
         return robot.deposes[0][1].get("veille")
 
-    assert [veille(j) for j in (25, 26, 28)] == [None, {"france": [1], "monde": []}, None]
+    assert [veille(j) for j in (25, 26, 28)] == [None, DEJA_PREMIER, None]
 
 
 def test_les_jours_choisis_sont_refaits_du_plus_ancien_au_plus_recent(robot):
@@ -671,7 +708,7 @@ def test_les_jours_choisis_sont_refaits_du_plus_ancien_au_plus_recent(robot):
     choisis = cli.lire_jours("2026-12-25; 2026-12-23;2026-12-24", date(2026, 12, 25))
     assert robot.lancer(26, choisis=choisis) == ["2026-12-23", "2026-12-24", "2026-12-25"]
     journaux = [contenu for nom, contenu in robot.deposes if not nom.startswith("index")]
-    assert [j.get("veille") for j in journaux] == [None, {"france": [1], "monde": []}, {"france": [1], "monde": []}]
+    assert [j.get("veille") for j in journaux] == [None, DEJA_PREMIER, DEJA_PREMIER]
     assert robot.attente.jours() == []
 
 

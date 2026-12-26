@@ -51,16 +51,23 @@ data class Journal(
     /** La place de chaque sujet et son évolution ; vide si la veille est inconnue. */
     fun places(rubrique: Rubrique): List<Place> {
         val hier = veille?.let { if (rubrique == Rubrique.FRANCE) it.france else it.monde } ?: return emptyList()
-        return liste(rubrique).indices.map { Place(it + 1, hier.getOrNull(it)) }
+        val ailleurs = if (rubrique == Rubrique.FRANCE) veille.ailleurs.france else veille.ailleurs.monde
+        return liste(rubrique).indices.map { Place(it + 1, hier.getOrNull(it), ailleurs.getOrElse(it) { false }) }
     }
 }
 
-/** Pour chaque sujet, dans l'ordre du journal, sa place de la veille dans la même liste ; nul s'il est nouveau. */
+/** Pour chaque sujet, dans l'ordre du journal, sa place de la veille dans la même liste ; nul s'il n'y était pas. */
 @Serializable
-data class Veille(val france: List<Int?>, val monde: List<Int?>)
+data class Veille(val france: List<Int?>, val monde: List<Int?>, val ailleurs: Ailleurs = Ailleurs())
 
-data class Place(val rang: Int, val hier: Int?) {
-    /** « +2 » : deux places gagnées ; « = » : même place ; vide pour un nouveau sujet. */
+/** Vrai pour un sujet qui était la veille dans l'autre liste. */
+@Serializable
+data class Ailleurs(val france: List<Boolean> = emptyList(), val monde: List<Boolean> = emptyList())
+
+data class Place(val rang: Int, val hier: Int?, val ailleurs: Boolean = false) {
+    val nouveau: Boolean = hier == null && !ailleurs
+
+    /** « +2 » : deux places gagnées ; « = » : même place ; vide pour un sujet absent de cette liste la veille. */
     val signe: String = when {
         hier == null -> ""
         hier > rang -> "+${hier - rang}"
@@ -69,7 +76,7 @@ data class Place(val rang: Int, val hier: Int?) {
     }
 
     val description: String = when {
-        hier == null -> "nouveau"
+        hier == null -> if (ailleurs) "déjà là hier dans l’autre liste" else "nouveau"
         hier == rang -> "même place qu’hier"
         hier > rang -> places(hier - rang, "gagnée")
         else -> places(rang - hier, "perdue")

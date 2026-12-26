@@ -201,7 +201,7 @@ private fun Classement(places: List<Place>, fiches: List<Fiche>, onFiche: (Int) 
                 Text(place.signe, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 Box(
                     Modifier.width(16.dp).height(HAUTEUR_BARRE * (places.size - i) / places.size + 8.dp)
-                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (place.hier == null) NOUVEAU else DEJA_LA),
+                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (place.nouveau) NOUVEAU else DEJA_LA),
                 )
                 Text("${place.rang}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
