@@ -85,6 +85,14 @@ def test_reunir_ignore_accents_et_majuscules():
     assert s.volumes == {"FR": 100, "BE": 50}
 
 
+def test_seules_les_100_premieres_recherches_d_un_pays_comptent_sauf_en_france():
+    def liste(pays):
+        return [Tendance(pays, f"s{i}", i) for i in range(1, 151)]
+
+    sujets = {s.nom: s.volumes for s in tendances.reunir({"FR": liste("FR"), "US": liste("US")})}
+    assert sujets["s51"] == {"FR": 51, "US": 51} and sujets["s50"] == {"FR": 50}
+
+
 def test_le_nombre_de_pays_passe_avant_le_volume():
     partout, deux_gros, deux_petits = Sujet("a", {"US": 1, "GB": 1, "IN": 1}), Sujet("b", {"US": 900, "FR": 9}), Sujet("c", {"US": 5, "GB": 5})
     un_seul, francais = Sujet("d", {"US": 99_999}), Sujet("pantin", {"FR": 99_999})
@@ -295,7 +303,7 @@ class FausseIa:
 def fiche(titre, **autres):
     return {
         "actualite": True, "raison": "", "categorie": "sport", "titre": titre, "en_bref": "b", "pourquoi": "p",
-        "article": ["a", "b", "c"], "sources_utilisees": [1], "video": 0, "lieux": [],
+        "article": ["a", "b", "c"], "sources_utilisees": [1], "video": 0,
     } | autres
 
 
@@ -419,14 +427,6 @@ def test_photo_et_video_accompagnent_la_fiche():
     assert avec["video"] == {"url": VIDEO.url, "titre": VIDEO.titre, "site": "YouTube", "vignette": VIDEO.vignette, "duree": 60, "verticale": True}
     assert seule(1, None)["image"] == {"url": VIDEO.vignette, "site": "YouTube"}
     assert seule(9, None)["video"] is None and seule(0, None)["image"] is None
-
-
-def test_la_fiche_dit_ou_le_fait_se_passe_et_non_ou_il_est_cherche():
-    client = FausseIa(fiches={"tempête": fiche("t", lieux=["us", "UK", "US", "États-Unis", "", "CA", "MX"])})
-    e = edition.preparer(client, FaussePresse(), [Sujet("tempête", {"CL": 90, "PE": 9})], JOUR, MAINTENANT)
-    [f] = json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["fiches"]
-    assert f["lieux"] == ["US", "GB", "CA"]
-    assert f["pays"] == ["CL", "PE"]
 
 
 def test_fichiers_pour_l_application():

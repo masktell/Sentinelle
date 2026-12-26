@@ -25,6 +25,7 @@ PAUSE = 4.0  # secondes entre deux pays : Google bloque les demandes trop rappro
 REPOS = 60.0  # secondes d'attente après un refus
 REFUS_MAX = 3  # refus de suite avant d'arrêter la collecte
 PAYS_MINIMUM = 25  # en dessous, le classement mondial n'aurait pas de sens
+PREMIERES = 100  # recherches retenues par pays, les plus fréquentes
 PAYS_COMMUNS = 6  # une expression présente dans autant de pays mérite d'être classée
 REQUETES_GARDEES = 8  # autres recherches liées, par tendance
 
@@ -130,10 +131,10 @@ def cle(nom: str) -> str:
 
 
 def reunir(tendances: dict[str, list[Tendance]]) -> list[Sujet]:
-    """Rassemble les recherches écrites pareil dans plusieurs pays."""
+    """Rassemble les recherches écrites pareil dans plusieurs pays, parmi les 100 premières de chacun ; toutes pour la France."""
     sujets: dict[str, Sujet] = {}
     for pays, liste in tendances.items():
-        for t in liste:
+        for t in liste if pays == FRANCE else sorted(liste, key=lambda t: -t.volume)[:PREMIERES]:
             s = sujets.setdefault(cle(t.nom), Sujet(t.nom))
             s.volumes[pays] = max(s.volumes.get(pays, 0), t.volume)
             s.requetes += [r for r in t.requetes if r not in s.requetes and r != s.nom]

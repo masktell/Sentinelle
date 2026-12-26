@@ -35,11 +35,11 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 ## Les règles
 
-**Classement.** France : volume de recherches en France. Monde : nombre de pays où l'événement est cherché, puis nombre total de recherches, sans les événements de la liste France. Un sujet cherché en France mais hors de ses dix premiers peut donc être dans « Monde ».
+**Classement.** France : volume de recherches en France. Monde : nombre de pays où l'événement est parmi les 100 recherches les plus fréquentes, puis nombre total de recherches, sans les événements de la liste France. Un sujet cherché en France mais hors de ses dix premiers peut donc être dans « Monde ».
 
 **Comparaison avec la veille.** Une fois les fiches écrites, l'IA rapproche les titres du jour de ceux de la veille, liste par liste. Le journal reçoit `veille` : la place de chaque sujet la veille, ou `null` s'il est nouveau. L'application en tire le graphique « Classement ». Sans classement de la veille, ou si la comparaison échoue, `veille` est absent et le graphique ne s'affiche pas.
 
-**Lieux.** L'IA donne aussi les pays où le fait se passe, trois au plus (`lieux`). L'application les affiche sur les cartes de « Monde ». Les pays où le sujet a été cherché (`pays`) sont dans le volet « Recherches et pays ». Un journal sans `lieux` affiche « Recherché dans 10 pays ».
+**Ampleur.** Une carte de « Monde » affiche le nombre de pays et le total des recherches (`pays` et `volume_monde`), calculés sur les 100 premières recherches de chaque pays, et sur toutes celles de la France. La liste des pays est dans le volet « Recherches et pays ».
 
 **Regroupement.** L'IA reçoit 210 recherches au plus : les 90 plus fréquentes en France et 120 du monde, c'est-à-dire celles présentes dans le plus de pays et les expressions communes à beaucoup de pays (« clint eastwood »). Pour chaque événement, elle donne des mots-clés ; le robot y rattache ensuite les formulations trop rares pour lui avoir été soumises. Après la rédaction, une seconde vérification réunit les fiches qui racontent la même histoire.
 
