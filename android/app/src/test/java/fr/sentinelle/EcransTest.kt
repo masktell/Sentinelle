@@ -183,18 +183,21 @@ class EcransTest {
     }
 
     @Test
-    fun `une fiche du monde dit ou elle se passe, et en dessous le nombre de recherches`() {
+    fun `une fiche du monde dit ou elle se passe, et en dessous le chiffre de chaque moteur`() {
         val fiche = exemple.fiches.first().copy(image = null, lieux = listOf("RU", "UA"), pays = List(59) { "BR" }, volumeMonde = 232_600)
         var montree by mutableStateOf(fiche)
         ecran.setContent { ThemeSentinelle { EcranFiche(montree, Rubrique.MONDE, LocalDate.of(2026, 12, 26)) {} } }
         ecran.onNodeWithText("Russie, Ukraine").assertIsDisplayed()
-        ecran.onNodeWithText("232\u202F600+ recherches").assertIsDisplayed()
+        ecran.onNodeWithText("Google : 232\u202F600+").assertIsDisplayed()
+        montree = fiche.copy(scoreBaidu = 7_800_000)
+        ecran.onNodeWithText("Google : 232\u202F600+ · Baidu : 7\u202F800\u202F000").assertIsDisplayed()
+        assertEquals("Google : 50+", fiche.copy(volumeFrance = 50, scoreBaidu = 9).chiffres(Rubrique.FRANCE))
         montree = fiche.copy(lieux = listOf("CN"), pays = listOf("CN"), volumeMonde = 0)
         ecran.onNodeWithText("Chine").assertIsDisplayed()
-        ecran.onNodeWithText("recherches", substring = true).assertDoesNotExist()
-        ecran.onNodeWithText("En tête des sujets sur Baidu").assertIsDisplayed()
+        ecran.onNodeWithText("Google :", substring = true).assertDoesNotExist()
+        ecran.onNodeWithText("Baidu : en tête des sujets").assertIsDisplayed()
         montree = montree.copy(scoreBaidu = 7_800_000)
-        ecran.onNodeWithText("Score Baidu : 7\u202F800\u202F000").assertIsDisplayed()
+        ecran.onNodeWithText("Baidu : 7\u202F800\u202F000").assertIsDisplayed()
     }
 
     @Test

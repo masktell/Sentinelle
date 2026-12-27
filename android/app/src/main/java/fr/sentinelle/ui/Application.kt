@@ -71,7 +71,6 @@ import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.donnees.Video
 import fr.sentinelle.donnees.dateLongue
 import fr.sentinelle.donnees.nomPays
-import fr.sentinelle.donnees.volume
 import java.time.LocalDate
 import kotlin.math.abs
 
@@ -231,19 +230,19 @@ private fun Pastille(marque: Marque, modifier: Modifier, taille: Int) = Text(
     fontSize = taille.sp, lineHeight = (taille * 1.3f).sp, fontWeight = FontWeight.Bold, color = Color.White,
 )
 
-/** Genre et recherches en France ; pour le monde, où l'événement se passe, puis en dessous les recherches de tous les pays. */
+/** Genre et chiffre de Google en France ; pour le monde, où l'événement se passe, puis en dessous le chiffre de chaque moteur. */
 @Composable
 private fun Repere(fiche: Fiche, rubrique: Rubrique) {
     val genre = genre(fiche.categorie)
     val monde = rubrique == Rubrique.MONDE
-    val precision = if (monde) fiche.lieux.joinToString(", ", transform = ::nomPays) else "${volume(fiche.volumeFrance)} recherches"
+    val precision = if (monde) fiche.lieux.joinToString(", ", transform = ::nomPays) else fiche.chiffres(rubrique)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(genre.nom, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = genre.couleur)
             if (precision.isNotEmpty()) Text(precision, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        val interet = if (monde) fiche.interetMonde() else null
-        if (interet != null) Text(interet, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val chiffres = if (monde) fiche.chiffres(rubrique) else ""
+        if (chiffres.isNotEmpty()) Text(chiffres, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -306,7 +305,8 @@ fun EcranFiche(fiche: Fiche, rubrique: Rubrique, jour: LocalDate, onRetour: () -
                         "Recherché dans : " + fiche.pays.joinToString(", ", transform = ::nomPays),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (fiche.volumeMonde > 0) Text("${volume(fiche.volumeMonde)} recherches au total", style = MaterialTheme.typography.bodySmall)
+                    val total = fiche.chiffres(Rubrique.MONDE)
+                    if (total.isNotEmpty()) Text("Tous pays confondus · $total", style = MaterialTheme.typography.bodySmall)
                 }
             }
             Text(

@@ -39,7 +39,7 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 **Comparaison avec la veille.** Une fois les fiches écrites, l'IA rapproche les titres du jour de ceux de la veille, chaque liste à part. Le journal reçoit `veille` : la place de chaque sujet la veille dans la même liste, ou `null`. L'application en tire la pastille au coin des articles : « New » en bleu pour un sujet absent de cette liste la veille, places gagnées en vert, perdues en rouge, « = » en gris. Sans classement de la veille, ou si la comparaison échoue, `veille` est absent et aucune pastille ne s'affiche.
 
-**Chine.** Google Trends ne couvre pas la Chine : ses sujets viennent de la liste publique de Baidu (`baidu.py`), sans celui que Baidu épingle en tête. Baidu ne donne que les sujets du moment, pas ceux de la veille, et un score au lieu d'un nombre de recherches. Ce score sert au classement, mais n'entre pas dans le total affiché ; un sujet connu seulement par Baidu affiche son score à la place. Si Baidu ne répond pas, le journal se fait sans la Chine.
+**Chine.** Google Trends ne couvre pas la Chine : ses sujets viennent de la liste publique de Baidu (`baidu.py`), sans celui que Baidu épingle en tête. Baidu ne donne que les sujets du moment, pas ceux de la veille, et un score au lieu d'un nombre de recherches. Ce score sert au classement, mais n'entre pas dans le total affiché ; l'application affiche le chiffre de chaque moteur après son nom : « Google : … », « Baidu : … ». Si Baidu ne répond pas, le journal se fait sans la Chine.
 
 **Langue.** Le robot mesure la part de petits mots français dans chaque fiche. Une fiche écrite dans une autre langue est refaite ; si elle ne l'est toujours pas en français, le sujet suivant prend sa place.
 

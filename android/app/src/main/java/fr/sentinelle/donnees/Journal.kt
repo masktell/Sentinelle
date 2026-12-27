@@ -100,13 +100,18 @@ data class Fiche(
         return precise ?: if (lieu != null && recherches.isNotEmpty()) Courbe(lieu, recherches.take(1)) else null
     }
 
-    /** L'intérêt pour le sujet dans le monde ; nul si rien ne le mesure. */
-    fun interetMonde(): String? = when {
-        volumeMonde > 0 -> "${volume(volumeMonde)} recherches"
-        scoreBaidu > 0 -> "Score Baidu : ${milliers(scoreBaidu)}"
-        "CN" in pays -> "En tête des sujets sur Baidu"
-        else -> null
+    /** Le chiffre donné par chaque moteur de recherche ; vide si aucun ne mesure le sujet. */
+    fun chiffres(rubrique: Rubrique): String {
+        if (rubrique == Rubrique.FRANCE) return google(volumeFrance)
+        val baidu = when {
+            scoreBaidu > 0 -> "Baidu : ${milliers(scoreBaidu)}"
+            volumeMonde == 0 && "CN" in pays -> "Baidu : en tête des sujets" // ancien journal, sans le score
+            else -> null
+        }
+        return listOfNotNull(google(volumeMonde).takeIf { volumeMonde > 0 }, baidu).joinToString(" · ")
     }
+
+    private fun google(nombre: Int) = "Google : ${volume(nombre)}"
 }
 
 /** Des mots à comparer sur Google Trends, dans un pays. */
