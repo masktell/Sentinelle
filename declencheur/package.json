@@ -1,0 +1,9 @@
+{
+  "name": "sentinelle-declencheur",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "deploy": "npm test && npx wrangler@4.177.0 deploy"
+  }
+}

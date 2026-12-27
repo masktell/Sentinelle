@@ -707,20 +707,21 @@ def test_cout_reel_compte_meme_pour_une_reponse_rejetee():
     totaux = []
     client = FauxClient('{"groupes": "non"}')
     with pytest.raises(ia.ErreurIA):
-        ia.IaClaude(client, ia.Compteur(1.0, totaux.append), "claude-sonnet-5-6").demander("s", "m", SCHEMA)
+        ia.IaClaude(client, ia.Compteur(1.0, lambda mois, jour: totaux.append((mois, jour)), 0.1), "claude-sonnet-5-6").demander("s", "m", SCHEMA)
     assert client.appels == 2
-    assert totaux == [pytest.approx(1.003), pytest.approx(1.006)]
+    assert totaux == [pytest.approx((1.003, 0.103)), pytest.approx((1.006, 0.106))]
 
 
-def test_plafond_atteint_avant_tout_envoi():
+@pytest.mark.parametrize("mois, jour, duree", [(4.99, 0.0, "mois"), (1.5, 0.99, "jour")])
+def test_plafond_atteint_avant_tout_envoi(mois, jour, duree):
     client = FauxClient('{"groupes": []}')
-    with pytest.raises(ia.PlafondAtteint):
-        ia.IaClaude(client, ia.Compteur(4.99, lambda _: None), "claude-sonnet-5-6").demander("s", "m", SCHEMA)
+    with pytest.raises(ia.PlafondAtteint, match=f"par {duree}"):
+        ia.IaClaude(client, ia.Compteur(mois, lambda *_: None, jour), "claude-haiku-5-5").demander("s", "m", SCHEMA)
     assert client.appels == 0
 
 
 def test_reponse_conforme():
-    assert ia.IaClaude(FauxClient('{"groupes": [[1, 2]]}'), ia.Compteur(0, lambda _: None)).demander("s", "m", SCHEMA) == {"groupes": [[1, 2]]}
+    assert ia.IaClaude(FauxClient('{"groupes": [[1, 2]]}'), ia.Compteur(0, lambda *_: None)).demander("s", "m", SCHEMA) == {"groupes": [[1, 2]]}
 
 
 # --- État et exécution ---
@@ -741,11 +742,6 @@ def test_jour_couvert():
     assert cli.jour_couvert(datetime(2026, 12, 24, 2, tzinfo=timezone.utc)) == JOUR
     assert cli.jour_couvert(datetime(2026, 12, 24, 15, tzinfo=timezone.utc)) == JOUR
     assert cli.jour_couvert(datetime(2026, 12, 23, 23, 30, tzinfo=timezone.utc)) == JOUR
-
-
-def test_un_lancement_automatique_attend_1_h_a_paris():
-    assert cli.trop_tot(datetime(2026, 12, 23, 23, 59, tzinfo=timezone.utc)) and cli.trop_tot(datetime(2026, 12, 23, 23, tzinfo=timezone.utc))
-    assert not cli.trop_tot(datetime(2026, 12, 24, 0, tzinfo=timezone.utc)) and not cli.trop_tot(datetime(2026, 12, 24, 18, tzinfo=timezone.utc))
 
 
 def test_secret_absent_arrete_tout(monkeypatch, tmp_path):
@@ -863,6 +859,22 @@ def test_un_jour_impossible_n_empeche_pas_les_autres(robot):
         robot.lancer(27, KeyError("imprévu"), rates={26})
     assert [n[:10] for n, _ in robot.deposes][:1] == ["2026-12-25"]
     assert robot.deposes[-1][1]["alerte"] == {"raison": "panne", "jours": ["2026-12-26"]}
+
+
+def test_les_passages_d_un_meme_jour_partagent_le_plafond(robot, monkeypatch, tmp_path):
+    chemin, recus = tmp_path / "etat.json", []
+
+    def compteur(depense, noter, depense_jour):
+        recus.append((depense, depense_jour))
+        noter(depense + 0.4, depense_jour + 0.4)
+
+    monkeypatch.setattr(cli, "Compteur", compteur)
+    enregistrer(Etat({"2026-11": 2.0, "2026-12": 1.0, "2026-12-24": 0.3}, {}), chemin)
+    for jour in (25, 25, 26):
+        with pytest.raises(ia.ErreurIA):
+            robot.lancer(jour, ia.ErreurIA("illisible"))
+    assert recus == [pytest.approx((1.0, 0.0)), pytest.approx((1.4, 0.4)), pytest.approx((1.8, 0.0))]
+    assert charger(chemin).depenses == {"2026-11": 2.0, "2026-12": 2.2, "2026-12-26": 0.4}
 
 
 def test_les_jours_rates_sont_faits_meme_si_google_ne_repond_plus(robot, monkeypatch):

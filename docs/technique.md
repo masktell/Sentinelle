@@ -59,11 +59,13 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 **Clé YouTube.** La recherche passe par l'API YouTube Data v3 : gratuite, 100 recherches par jour, une vingtaine par journal. Si YouTube demande de ralentir (réponse 429), le robot attend et réessaie, pendant dix minutes en tout au plus. Les demandes passent une par une. La limite du jour se remet à zéro à 9 h, heure de Paris ; une fois atteinte, seules les vidéos des articles sont encore proposées. Sans clé, le journal se fait sans vidéo. La clé se crée sur `console.cloud.google.com` : nouveau projet, activer « YouTube Data API v3 », puis Identifiants, créer une clé d'API limitée à cette API. Aucune facturation n'est à activer.
 
-**Intelligence artificielle.** Elle n'a accès à aucun outil et ne fait aucune recherche web : elle écrit à partir des articles fournis. Le modèle est `MODELE` dans `ia.py`. Le plafond est de 5 $ par mois (`PLAFOND`) : aucune demande n'est envoyée si elle risque de le dépasser.
+**Intelligence artificielle.** Elle n'a accès à aucun outil et ne fait aucune recherche web : elle écrit à partir des articles fournis. Le modèle est `MODELE` dans `ia.py`. Les plafonds sont de 1 $ par jour, tous passages réunis (`PLAFOND_JOUR`), et de 5 $ par mois (`PLAFOND`) : aucune demande n'est envoyée si elle risque d'en dépasser un. Une demande est essayée deux fois au plus, et GitHub arrête un passage au bout de 45 minutes.
 
 ## Lancer le robot
 
-GitHub lance souvent les tâches programmées avec 6 à 7 heures de retard. Le mode `normal` est donc programmé sept fois, toutes les deux heures de 19 h 17 à 7 h 17, heure de Paris. Le premier passage qui arrive après 1 h prépare le journal de la veille ; les autres s'arrêtent sans dépense. Avant 1 h, un passage programmé ne fait rien : cette marge laisse à Google le temps d'actualiser les recherches de la veille. Certaines tendances restent actives plus longtemps, et leur volume peut encore monter ensuite.
+Le script tourne sur GitHub Actions. Chaque nuit à 3 h, heure de Paris, le Worker Cloudflare `sentinelle-declencheur` (dossier `declencheur/`) le lance une seule fois, en mode `normal`. Cloudflare compte en heure UTC : le Worker est réveillé à 1 h et à 2 h UTC, et n'agit que s'il est 3 h à Paris, été comme hiver. Si GitHub ne répond pas, il fait trois essais au plus.
+
+Le Worker a besoin d'un secret `GITHUB_JETON` : un jeton GitHub limité à ce dépôt, avec la seule permission « Actions : Read and write ». Il est à remplacer avant son expiration (tableau de bord Cloudflare, Workers, `sentinelle-declencheur`, Settings, Variables and Secrets). Pour mettre le Worker en ligne : `npm run deploy`, depuis `declencheur/`.
 
 Pour un lancement à la main : onglet Actions, « Préparateur », « Run workflow », depuis `main` :
 
@@ -76,7 +78,7 @@ Pour un lancement à la main : onglet Actions, « Préparateur », « Run workfl
 
 Un journal déjà déposé n'est pas refait, sauf si « refaire » est coché. « jours » refait des jours précis, parmi les six derniers, du plus ancien au plus récent ; la Chine n'est lue que pour la veille. Le journal est toujours celui de la veille, de minuit à minuit, heure de Paris.
 
-**Jours ratés.** Google n'affiche que les deux derniers jours. Les recherches de la veille sont donc enregistrées dans `donnees/attente/` avant toute demande à l'IA. Si le journal échoue (crédit Claude épuisé, plafond du mois atteint, panne), ce fichier reste, et le passage suivant fait la veille puis tous les jours en attente, du plus récent au plus ancien. Au bout de 25 minutes, aucun autre journal n'est commencé : le reste attend le passage d'après. Un journal rattrapé longtemps après trouve moins d'articles de presse. L'exécution est marquée en échec, et GitHub peut prévenir par courriel. Le robot dépose aussi un index avec une `alerte` (`raison` : `credit`, `plafond` ou `panne` ; `jours` : ceux qui attendent), que l'application affiche en haut de l'accueil jusqu'au prochain journal réussi.
+**Jours ratés.** Google n'affiche que les deux derniers jours. Les recherches de la veille sont donc enregistrées dans `donnees/attente/` avant toute demande à l'IA. Si le journal échoue (crédit Claude épuisé, plafond atteint, panne), ce fichier reste, et le passage suivant fait la veille puis tous les jours en attente, du plus récent au plus ancien. Au bout de 25 minutes, aucun autre journal n'est commencé : le reste attend le passage d'après. Un journal rattrapé longtemps après trouve moins d'articles de presse. L'exécution est marquée en échec, et GitHub peut prévenir par courriel. Le robot dépose aussi un index avec une `alerte` (`raison` : `credit`, `plafond` ou `panne` ; `jours` : ceux qui attendent), que l'application affiche en haut de l'accueil jusqu'au prochain journal réussi.
 
 ## Publier une version de l'application
 

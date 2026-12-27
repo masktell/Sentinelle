@@ -7,3 +7,4 @@ archives/
 .vscode/
 *.apk
 mes-votes-*.json
+.wrangler/

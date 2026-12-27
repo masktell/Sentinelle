@@ -15,6 +15,7 @@ TARIFS = {  # dollars par million de tokens (entrée, sortie)
 }
 MODELE = "claude-haiku-5-5"
 PLAFOND = 5.00  # dollars par mois civil
+PLAFOND_JOUR = 1.00  # dollars par jour, tous passages réunis : un journal en coûte environ 0,10
 MAX_TOKENS = 80_000  # le regroupement de 200 recherches en demande parfois plus de 40 000
 EFFORT = "low"
 ESSAIS = 2
@@ -27,7 +28,7 @@ class ErreurIA(Exception):
 
 
 class PlafondAtteint(Exception):
-    """Le budget du mois ne permet plus de demande."""
+    """Le budget du mois ou du jour ne permet plus de demande."""
 
 
 class Ia(Protocol):
@@ -35,26 +36,28 @@ class Ia(Protocol):
 
 
 class Compteur:
-    """Dépenses du mois. `noter` est appelé avec le nouveau total après chaque réponse."""
+    """Dépenses du mois et du jour. `noter` est appelé avec les deux nouveaux totaux après chaque réponse."""
 
-    def __init__(self, depense: float, noter: Callable[[float], None], plafond: float = PLAFOND) -> None:
+    def __init__(self, depense: float, noter: Callable[[float, float], None], depense_jour: float = 0.0) -> None:
         self.depense = depense
+        self.depense_jour = depense_jour
         self._reserve = 0.0
         self._noter = noter
-        self._plafond = plafond
         self._verrou = Lock()
 
     def reserver(self, maximum: float) -> None:
         with self._verrou:
-            if self.depense + self._reserve + maximum > self._plafond:
-                raise PlafondAtteint(f"Plafond de {self._plafond:.2f} $ par mois atteint ({self.depense:.2f} $ dépensés).")
+            for depense, plafond, duree in ((self.depense, PLAFOND, "mois"), (self.depense_jour, PLAFOND_JOUR, "jour")):
+                if depense + self._reserve + maximum > plafond:
+                    raise PlafondAtteint(f"Plafond de {plafond:.2f} $ par {duree} atteint ({depense:.2f} $ dépensés).")
             self._reserve += maximum
 
     def regler(self, maximum: float, reel: float) -> None:
         with self._verrou:
             self._reserve -= maximum
             self.depense += reel
-            self._noter(self.depense)
+            self.depense_jour += reel
+            self._noter(self.depense, self.depense_jour)
 
 
 class IaClaude:

@@ -22,7 +22,6 @@ from .pcloud import DepotPcloud, ErreurDepot
 from .tendances import PARIS, ErreurTendances, collecter, collecter_jours, reunir
 from .youtube import YouTube
 
-HEURE = 1  # heure de Paris ; marge après minuit, le temps que Google actualise les recherches de la veille
 RACINE = Path(__file__).resolve().parents[2]
 TEMPS_MAX = 25 * 60  # secondes ; passé ce délai, aucun autre journal n'est commencé
 MODES = ("essai-pcloud", "essai-tendances", "essai-youtube", "normal")
@@ -37,10 +36,6 @@ class ErreurConfiguration(Exception):
 def jour_couvert(maintenant: datetime) -> date:
     """La veille, heure de Paris."""
     return maintenant.astimezone(PARIS).date() - timedelta(days=1)
-
-
-def trop_tot(maintenant: datetime) -> bool:
-    return maintenant.astimezone(PARIS).hour < HEURE
 
 
 def lire_jours(texte: str, veille: date) -> list[date]:
@@ -68,12 +63,9 @@ def essayer_tendances(jour: date) -> None:
     journal.info("%d recherches différentes. Les plus fréquentes : %s.", len(sujets), " ; ".join(s.nom for s in sujets[:15]))
 
 
-def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE, recherche: str = "", programme: bool = False, jours: str = "") -> None:
+def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE, recherche: str = "", jours: str = "") -> None:
     maintenant = datetime.now(timezone.utc)
     choisis = lire_jours(jours, jour_couvert(maintenant))
-    if programme and trop_tot(maintenant):
-        journal.info("Avant %d h, heure de Paris : un prochain passage fera le journal.", HEURE)
-        return
     if mode == "essai-tendances":
         essayer_tendances(jour_couvert(maintenant))
         return
@@ -137,17 +129,18 @@ def _preparer_journaux(
             erreur = e
     jours = [*sorted(choisis), *(j for j in attente.jours() if j not in choisis)]
     if jours:
-        mois = f"{maintenant:%Y-%m}"
+        mois, aujourdhui = f"{maintenant:%Y-%m}", maintenant.astimezone(PARIS).date().isoformat()
         avant = etat.depenses.get(mois, 0.0)
 
-        def noter(total: float) -> None:
-            etat.depenses[mois] = round(total, 6)
+        def noter(total: float, total_jour: float) -> None:
+            autres_mois = {m: d for m, d in etat.depenses.items() if len(m) == len(mois)}
+            etat.depenses = autres_mois | {mois: round(total, 6), aujourdhui: round(total_jour, 6)}
             enregistrer(etat, chemin)
 
         cle_youtube = os.environ.get("YOUTUBE_CLE", "").strip()
         if not cle_youtube:
             journal.warning("Le secret YOUTUBE_CLE manque : aucune vidéo ne sera proposée.")
-        ia = IaClaude(anthropic.Anthropic(api_key=_secret("ANTHROPIC_API_KEY")), Compteur(avant, noter), modele)
+        ia = IaClaude(anthropic.Anthropic(api_key=_secret("ANTHROPIC_API_KEY")), Compteur(avant, noter, etat.depenses.get(aujourdhui, 0.0)), modele)
         presse, youtube = Presse(), YouTube(cle_youtube)
         try:
             for jour in jours:
@@ -202,14 +195,13 @@ def main() -> int:
     analyse.add_argument("--mode", choices=MODES, default="essai-tendances")
     analyse.add_argument("--modele", choices=sorted(TARIFS), default=MODELE)
     analyse.add_argument("--refaire", action="store_true", help="refait le journal du jour même s'il est déjà déposé")
-    analyse.add_argument("--programme", action="store_true", help="lancement automatique : ne fait rien avant 1 h, heure de Paris")
     analyse.add_argument("--jours", default="", help="normal : jours à refaire, séparés par des points-virgules")
     analyse.add_argument("--recherche", default="", help="essai-youtube : sujets à chercher, séparés par des points-virgules")
     options = analyse.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
-        executer(options.mode, options.modele, options.refaire, recherche=options.recherche, programme=options.programme, jours=options.jours)
+        executer(options.mode, options.modele, options.refaire, recherche=options.recherche, jours=options.jours)
     except (ErreurConfiguration, ErreurDepot, ErreurTendances, ErreurIA, PlafondAtteint, anthropic.APIError) as e:
         if credit_epuise(e):
             journal.error("Le crédit Claude est épuisé. Une fois rechargé, les journaux en attente seront faits au prochain passage.")

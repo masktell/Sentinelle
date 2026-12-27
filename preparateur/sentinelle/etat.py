@@ -9,7 +9,7 @@ from pathlib import Path
 
 @dataclass
 class Etat:
-    depenses: dict[str, float] = field(default_factory=dict)  # "2026-12" -> dollars
+    depenses: dict[str, float] = field(default_factory=dict)  # "2026-12" (mois) et "2026-12-23" (dernier jour) -> dollars
     jours: dict[str, str] = field(default_factory=dict)  # "2026-12-23" -> fichier déposé
 
 
