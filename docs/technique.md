@@ -63,7 +63,7 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 ## Lancer le robot
 
-GitHub lance souvent les tâches programmées avec 6 à 7 heures de retard. Le mode `normal` est donc programmé sept fois, toutes les deux heures de 19 h 17 à 7 h 17, heure de Paris. Le premier passage qui arrive après 3 h prépare le journal de la veille ; les autres s'arrêtent sans dépense. Avant 3 h, un passage programmé ne fait rien : les recherches de la veille ne sont pas encore complètes.
+GitHub lance souvent les tâches programmées avec 6 à 7 heures de retard. Le mode `normal` est donc programmé sept fois, toutes les deux heures de 19 h 17 à 7 h 17, heure de Paris. Le premier passage qui arrive après 1 h prépare le journal de la veille ; les autres s'arrêtent sans dépense. Avant 1 h, un passage programmé ne fait rien : cette marge laisse à Google le temps d'actualiser les recherches de la veille. Certaines tendances restent actives plus longtemps, et leur volume peut encore monter ensuite.
 
 Pour un lancement à la main : onglet Actions, « Préparateur », « Run workflow », depuis `main` :
 

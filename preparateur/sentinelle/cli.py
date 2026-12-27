@@ -22,7 +22,7 @@ from .pcloud import DepotPcloud, ErreurDepot
 from .tendances import PARIS, ErreurTendances, collecter, collecter_jours, reunir
 from .youtube import YouTube
 
-HEURE = 3  # heure de Paris ; avant, les recherches de la veille ne sont pas encore complètes
+HEURE = 1  # heure de Paris ; marge après minuit, le temps que Google actualise les recherches de la veille
 RACINE = Path(__file__).resolve().parents[2]
 TEMPS_MAX = 25 * 60  # secondes ; passé ce délai, aucun autre journal n'est commencé
 MODES = ("essai-pcloud", "essai-tendances", "essai-youtube", "normal")
@@ -202,7 +202,7 @@ def main() -> int:
     analyse.add_argument("--mode", choices=MODES, default="essai-tendances")
     analyse.add_argument("--modele", choices=sorted(TARIFS), default=MODELE)
     analyse.add_argument("--refaire", action="store_true", help="refait le journal du jour même s'il est déjà déposé")
-    analyse.add_argument("--programme", action="store_true", help="lancement automatique : ne fait rien avant 3 h, heure de Paris")
+    analyse.add_argument("--programme", action="store_true", help="lancement automatique : ne fait rien avant 1 h, heure de Paris")
     analyse.add_argument("--jours", default="", help="normal : jours à refaire, séparés par des points-virgules")
     analyse.add_argument("--recherche", default="", help="essai-youtube : sujets à chercher, séparés par des points-virgules")
     options = analyse.parse_args()

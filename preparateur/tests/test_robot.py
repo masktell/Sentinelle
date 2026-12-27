@@ -743,9 +743,9 @@ def test_jour_couvert():
     assert cli.jour_couvert(datetime(2026, 12, 23, 23, 30, tzinfo=timezone.utc)) == JOUR
 
 
-def test_un_lancement_automatique_attend_3_h_a_paris():
-    assert cli.trop_tot(datetime(2026, 12, 24, 1, 59, tzinfo=timezone.utc)) and cli.trop_tot(datetime(2026, 12, 23, 23, tzinfo=timezone.utc))
-    assert not cli.trop_tot(datetime(2026, 12, 24, 2, tzinfo=timezone.utc)) and not cli.trop_tot(datetime(2026, 12, 24, 18, tzinfo=timezone.utc))
+def test_un_lancement_automatique_attend_1_h_a_paris():
+    assert cli.trop_tot(datetime(2026, 12, 23, 23, 59, tzinfo=timezone.utc)) and cli.trop_tot(datetime(2026, 12, 23, 23, tzinfo=timezone.utc))
+    assert not cli.trop_tot(datetime(2026, 12, 24, 0, tzinfo=timezone.utc)) and not cli.trop_tot(datetime(2026, 12, 24, 18, tzinfo=timezone.utc))
 
 
 def test_secret_absent_arrete_tout(monkeypatch, tmp_path):
