@@ -134,7 +134,7 @@ def _fiche(
 def _illustration(ia: Ia, presse: Presse, fiche: dict) -> Photo | None:
     """Une photo libre de droits : sur le thème précis, sinon sur le thème plus large."""
     themes = [t.strip() for t in fiche["illustration"].split(";") if t.strip()] or [fiche["categorie"]]
-    return next(filter(None, (choisir_photo(ia, fiche, presse.illustrations(t)) for t in themes[:2])), None)
+    return next(filter(None, (choisir_photo(ia, fiche, presse.illustrations(t), archives=True) for t in themes[:2])), None)
 
 
 def _lieux(codes: list[str]) -> list[str]:

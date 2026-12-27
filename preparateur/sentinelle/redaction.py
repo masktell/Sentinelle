@@ -254,13 +254,24 @@ Convient : une photo des faits, des personnes, du lieu, ou une photo d'archives 
 choix : le numéro de la meilleure image qui convient ; à égalité, une vraie photo plutôt qu'un dessin ou un schéma. 0 si aucune ne convient."""
 
 
-def choisir_photo(ia: Ia, fiche: dict, photos: Sequence[Photo]) -> Photo | None:
-    """La photo qui va le mieux avec la fiche, ou rien si aucune ne convient. Sans avis de l'IA, la première."""
+_ARCHIVES = """
+
+Ces images viennent d'une banque de photos : aucune ne montre les faits, et l'article n'en a pas d'autre. Sois large : convient \
+aussi une vue de la ville ou du pays, ou un objet, un métier, un bâtiment du même domaine. Une vue de Shanghai convient à \
+l'économie chinoise. Refuse seulement un logo, une image illisible, une personne reconnaissable étrangère à l'article, ou une \
+image qui ferait croire à un autre sujet, comme un insecte pour un fait divers."""
+
+
+def choisir_photo(ia: Ia, fiche: dict, photos: Sequence[Photo], archives: bool = False) -> Photo | None:
+    """La photo qui va le mieux avec la fiche, ou rien si aucune ne convient. Sans avis de l'IA, la première.
+
+    `archives` : photos libres de droits, jugées moins sévèrement.
+    """
     if not photos:
         return None
     message = f"ARTICLE : {fiche['titre']}\n{fiche['en_bref']}"
     try:
-        reponse = ia.demander(_PHOTO, message, SCHEMA_PHOTO, [(p.genre, p.contenu) for p in photos])
+        reponse = ia.demander(_PHOTO + _ARCHIVES if archives else _PHOTO, message, SCHEMA_PHOTO, [(p.genre, p.contenu) for p in photos])
     except ErreurIA as erreur:
         journal.warning("Choix de la photo impossible : %s.", erreur)
         return photos[0]
