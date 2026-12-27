@@ -9,9 +9,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
-from .articles import Presse
+from .articles import Photo, Presse
+from .baidu import CHINE
 from .ia import ErreurIA, Ia, PlafondAtteint
-from .redaction import Evenement, doublons, ecrire, enqueter, piste, regrouper, sans_preuve, suites
+from .redaction import Evenement, choisir_photo, doublons, ecrire, enqueter, piste, regrouper, sans_preuve, suites
 from .tendances import FRANCE, Sujet, a_classer, a_classer_monde, hors_france, total
 from .youtube import YouTube
 
@@ -20,6 +21,7 @@ FICHES = 10  # par liste
 TOURS = 8  # une fiche écartée est remplacée au tour suivant
 PARALLELE = 4
 LIEUX = 3  # pays nommés sur une fiche
+MOTS_COURBE = 3  # mots comparés sur le graphique Google Trends
 
 journal = logging.getLogger(__name__)
 
@@ -107,12 +109,13 @@ def _fiche(
         return fiche["raison"]
     utiles = [articles[n - 1] for n in dict.fromkeys(fiche["sources_utilisees"]) if 1 <= n <= len(articles)]
     video = videos[fiche["video"] - 1] if 1 <= fiche["video"] <= len(videos) else None
-    photo = (
-        presse.photo(utiles)
-        or (video and {"url": video.vignette, "site": "YouTube"})
-        or presse.illustration(fiche["illustration"].strip() or fiche["categorie"])
-    )
-    if photo is None:
+    if choisie := choisir_photo(ia, fiche, presse.photos(utiles)):
+        photo = {"url": choisie.url, "site": choisie.site}
+    elif video:
+        photo = {"url": video.vignette, "site": "YouTube"}
+    elif choisie := _illustration(ia, presse, fiche):
+        photo = {"url": choisie.url, "site": choisie.site}
+    else:
         return "aucune photo"
     journal.info(
         "Écrite : %s (%d article(s) lu(s), %d utile(s), %s, %s).", fiche["titre"], len(articles), len(utiles),
@@ -126,6 +129,12 @@ def _fiche(
         "image": photo,
         "video": video and {"url": video.url, "titre": video.titre, "site": "YouTube", "vignette": video.vignette, "duree": video.duree, "verticale": video.verticale},
     }
+
+
+def _illustration(ia: Ia, presse: Presse, fiche: dict) -> Photo | None:
+    """Une photo libre de droits : sur le thème précis, sinon sur le thème plus large."""
+    themes = [t.strip() for t in fiche["illustration"].split(";") if t.strip()] or [fiche["categorie"]]
+    return next(filter(None, (choisir_photo(ia, fiche, presse.illustrations(t)) for t in themes[:2])), None)
 
 
 def _lieux(codes: list[str]) -> list[str]:
@@ -208,6 +217,12 @@ def en_json(donnees: dict) -> bytes:
     return json.dumps(donnees, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
+def _courbe(e: Evenement, pays: list[str]) -> dict | None:
+    """Les mots à montrer sur Google Trends, dans le premier de ces pays que Google couvre."""
+    lieu = next((p for p in pays if p != CHINE and p in e.mots), None)
+    return lieu and {"pays": lieu, "mots": sorted(e.mots[lieu], key=lambda m: -e.mots[lieu][m])[:MOTS_COURBE]}
+
+
 def fichier_jour(edition: Edition, jour: date, pays_lus: int, maintenant: datetime) -> tuple[str, bytes]:
     """(nom, contenu) du journal. Le nom contient une empreinte : un fichier n'est jamais modifié."""
     numeros, fiches = {}, []
@@ -219,6 +234,9 @@ def fichier_jour(edition: Edition, jour: date, pays_lus: int, maintenant: dateti
             "recherches": e.recherches[:8],
             "volume_france": e.france,
             "volume_monde": total(volumes),
+            "score_baidu": e.volumes.get(CHINE, 0),
+            "courbe_france": _courbe(e, [FRANCE]),
+            "courbe_monde": _courbe(e, e.foyers),
             "pays": sorted(volumes, key=lambda p: (-volumes[p], p)),
         })
     contenu = en_json({

@@ -1,5 +1,6 @@
 """Tests sans réseau ni clé."""
 import io
+import base64
 import json
 import re
 import time
@@ -13,7 +14,7 @@ import anthropic
 import pytest
 
 from sentinelle import articles, cli, edition, ia, population, redaction, tendances
-from sentinelle.articles import Article, Presse
+from sentinelle.articles import Article, Presse, Photo
 from sentinelle.attente import Attente
 from sentinelle.etat import Etat, charger, enregistrer
 from sentinelle.tendances import Refus, Sujet, Tendance
@@ -233,23 +234,34 @@ def test_photo_de_partage_en_https_sans_logo():
     assert image('<meta property="og:image" content="">', '<meta property="og:image" content="http://127.0.0.1/p.jpg">') == ""
 
 
-def test_photo_qui_ne_s_affiche_pas_remplacee_par_la_suivante():
-    def est_une_photo(url):
+JPEG = b"\xff\xd8\xff photo"
+
+
+def test_seules_les_photos_qui_s_affichent_sont_proposees():
+    def telecharger(url):
         if "panne" in url:
             raise OSError("403")
-        return "petite" not in url
+        return b"" if "petite" in url else JPEG
 
     lus = [Article("u", "t", s, "x", i) for s, i in (("a", ""), ("b", "https://b.fr/panne"), ("c", "https://c.fr/petite"), ("d", "https://d.fr/p"))]
-    presse = Presse(FauxWeb({}, {}), est_une_photo)
-    assert presse.photo(lus) == {"url": "https://d.fr/p", "site": "d"}
-    assert presse.photo(lus[:3]) is None
+    presse = Presse(FauxWeb({}, {}), telecharger)
+    assert presse.photos(lus) == [Photo("https://d.fr/p", "d", JPEG)]
+    assert presse.photos(lus[:3]) == []
+
+
+@pytest.mark.parametrize("contenu, genre", [
+    (JPEG, "image/jpeg"), (b"\x89PNG\r\n\x1a\n", "image/png"), (b"GIF89a", "image/gif"), (b"RIFF1234WEBPVP8", "image/webp"),
+    (b"<svg>", ""), (b"\x00\x00\x00 ftypavif", ""), (b"", ""),
+])
+def test_format_d_une_image_lu_dans_son_contenu(contenu, genre):
+    assert articles.genre_image(contenu) == genre
 
 
 def test_une_adresse_accentuee_reste_utilisable():
     adresse = "https://d.fr/séisme%20à.jpg?a=1&b=é"
     assert articles.en_ascii(adresse) == "https://d.fr/s%C3%A9isme%20%C3%A0.jpg?a=1&b=%C3%A9"
-    presse = Presse(FauxWeb({}, {}), lambda _: True)
-    assert presse.photo([Article("u", "t", "d", "x", adresse)])["url"] == articles.en_ascii(adresse)
+    presse = Presse(FauxWeb({}, {}), lambda _: JPEG)
+    assert presse.photos([Article("u", "t", "d", "x", adresse)])[0].url == articles.en_ascii(adresse)
 
 
 def test_une_illustration_libre_porte_son_auteur_et_sa_licence():
@@ -262,8 +274,9 @@ def test_une_illustration_libre_porte_son_auteur_et_sa_licence():
     pages = [page(4, "bonne"), page(1, "haute", height=3000), page(2, "petite", width=600, height=300), page(3, "panne"), page(5, "suite")]
     reponses = [json.dumps({"error": {"code": "cirrussearch-too-busy-error"}}), json.dumps({"query": {"pages": dict(enumerate(pages))}})]
     attentes = []
-    presse = Presse(lambda _: reponses.pop(0), lambda url: "panne" not in url, attentes.append)
-    assert presse.illustration("stadium") == {"url": "https://u.org/bonne", "site": "Ana & Bo, Wikimedia Commons, CC BY 4.0"}
+    presse = Presse(lambda _: reponses.pop(0), lambda url: b"" if "panne" in url else JPEG, attentes.append)
+    assert [(p.url, p.site) for p in presse.illustrations("stadium")] == [
+        (f"https://u.org/{nom}", "Ana & Bo, Wikimedia Commons, CC BY 4.0") for nom in ("bonne", "suite")]
     assert attentes == [5]
 
 
@@ -272,8 +285,8 @@ def test_une_illustration_introuvable_n_arrete_pas_le_journal():
         raise OSError("503")
 
     attentes = []
-    assert Presse(panne, attendre=attentes.append).illustration("x") is None and attentes == [5, 10, 20]
-    assert Presse(lambda _: '{"batchcomplete": ""}', attendre=attentes.append).illustration("x") is None and len(attentes) == 3
+    assert Presse(panne, attendre=attentes.append).illustrations("x") == [] and attentes == [5, 10, 20]
+    assert Presse(lambda _: '{"batchcomplete": ""}', attendre=attentes.append).illustrations("x") == [] and len(attentes) == 3
 
 
 def test_videos_de_l_article_d_abord_et_sans_repetition():
@@ -383,11 +396,17 @@ def test_youtube_s_arrete_au_premier_refus_mais_pas_apres_une_panne():
 class FausseIa:
     """Répond selon la demande ; `fiches` : nom de l'événement -> fiche ou liste de fiches successives."""
 
-    def __init__(self, groupes=None, fiches=None, doublons=(), suites=(), sans_preuve=(), enquete=()):
+    def __init__(self, groupes=None, fiches=None, doublons=(), suites=(), sans_preuve=(), enquete=(), logos=()):
         self.groupes, self.fiches, self.doublons, self.ecrites = groupes, fiches or {}, list(doublons), []
-        self.suites, self.sans_preuve, self.enquete = suites, sans_preuve, enquete
+        self.suites, self.sans_preuve, self.enquete, self.logos = suites, sans_preuve, enquete, logos
 
-    def demander(self, systeme, message, schema):
+    def demander(self, systeme, message, schema, images=()):
+        if schema is redaction.SCHEMA_PHOTO:
+            if self.logos is None:
+                raise ia.ErreurIA("images refusées")
+            bonnes = [i for i, (_, contenu) in enumerate(images, 1) if contenu not in self.logos]
+            avis = [{"numero": i, "montre": "x", "convient": i in bonnes} for i in range(1, len(images) + 1)]
+            return {"images": avis, "choix": bonnes[0] if bonnes else 0}
         if schema is redaction.SCHEMA_SUITES:
             if self.suites is None:
                 raise ia.ErreurIA("panne")
@@ -419,18 +438,18 @@ def fiche(titre, **autres):
 VIDEO = Video("https://www.youtube.com/watch?v=a", "L'AEK gagne", "Ligue", "https://i.ytimg.com/v.jpg", "2026-12-23", 60, True)
 
 
-LIBRE = {"url": "https://upload.wikimedia.org/s.jpg", "site": "Ana, Wikimedia Commons, CC0"}
+LIBRE = Photo("https://upload.wikimedia.org/s.jpg", "Ana, Wikimedia Commons, CC0", JPEG)
 
 
 class FaussePresse:
-    def __init__(self, sans=(), photo=None, libre=LIBRE):
-        self.sans, self._photo, self._libre = sans, photo, libre
+    def __init__(self, sans=(), photos=(), libre=LIBRE):
+        self.sans, self._photos, self._libre = sans, photos, libre
 
-    def photo(self, articles):
-        return self._photo
+    def photos(self, articles):
+        return self._photos
 
-    def illustration(self, theme):
-        return self._libre if theme == "stadium" else None
+    def illustrations(self, theme):
+        return [self._libre] if theme == "stadium" else []
 
     def lire(self, recherches, maintenant):
         return [] if recherches[0][0] in self.sans else [Article("https://a.fr", "T", "a.fr", "texte")]
@@ -577,18 +596,20 @@ def test_les_autres_langues_sont_reconnues(texte):
 
 
 def test_photo_et_video_accompagnent_la_fiche():
-    def seule(numero, photo):
-        ia_ = FausseIa({"evenements": [groupe([1], "Match")], "pratiques": []}, {"Match": fiche("m", video=numero)})
+    def seule(numero, *photos, logos=(b"logo",)):
+        ia_ = FausseIa({"evenements": [groupe([1], "Match")], "pratiques": []}, {"Match": fiche("m", video=numero)}, logos=logos)
         youtube = YouTube("c", FauxYouTube(["a"], detail("a")))
-        e = edition.preparer(ia_, FaussePresse(photo=photo), sujets_france(1), JOUR, MAINTENANT, youtube)
+        e = edition.preparer(ia_, FaussePresse(photos=photos), sujets_france(1), JOUR, MAINTENANT, youtube)
         return next(iter(e.fiches.values()))
 
-    photo = {"url": "https://a.fr/p.jpg", "site": "a.fr"}
-    avec = seule(1, photo)
-    assert avec["image"] == photo
+    logo, photo = Photo("https://b.fr/l.png", "b.fr", b"logo"), Photo("https://a.fr/p.jpg", "a.fr", JPEG)
+    avec = seule(1, logo, photo)
+    assert avec["image"] == {"url": photo.url, "site": photo.site}
+    assert seule(0, logo, photo, logos=None)["image"] == {"url": logo.url, "site": logo.site}
     assert avec["video"] == {"url": VIDEO.url, "titre": VIDEO.titre, "site": "YouTube", "vignette": VIDEO.vignette, "duree": 60, "verticale": True}
-    assert seule(1, None)["image"] == {"url": VIDEO.vignette, "site": "YouTube"}
-    assert seule(9, None)["video"] is None and seule(0, None)["image"] == LIBRE
+    assert seule(1, logo)["image"] == seule(1)["image"] == {"url": VIDEO.vignette, "site": "YouTube"}
+    libre = {"url": LIBRE.url, "site": LIBRE.site}
+    assert seule(9)["video"] is None and seule(0)["image"] == seule(0, logo)["image"] == libre
 
 
 def test_un_sujet_sans_lien_prouve_est_explique_par_la_presse_du_bon_pays():
@@ -653,6 +674,17 @@ def test_un_sujet_sans_aucune_photo_laisse_sa_place():
     assert [x.nom for x in e.france()] == [f"s{i}" for i in range(1, 11)]
     assert all(f["image"] for f in e.fiches.values())
     assert {"nom": "s0", "volume": 1000, "raison": "aucune photo"} in e.ecartes
+
+
+def test_une_illustration_refusee_est_remplacee_par_un_theme_plus_large():
+    class Banque(FaussePresse):
+        def illustrations(self, theme):
+            return {"barbed wire": [Photo("https://u.org/sauterelle", "Bo", b"logo")], "stadium": [LIBRE]}.get(theme, [])
+
+    for themes, attendue in (("barbed wire; stadium", LIBRE.url), ("stadium", LIBRE.url), ("barbed wire;", None)):
+        client = FausseIa(fiches={"s0": fiche("s0", illustration=themes)}, logos=(b"logo",))
+        e = edition.preparer(client, Banque(), sujets_france(1), JOUR, MAINTENANT)
+        assert [f["image"]["url"] for f in e.fiches.values()] == ([attendue] if attendue else [])
 
 
 def test_la_fiche_dit_ou_le_fait_se_passe_et_non_ou_il_est_cherche():
@@ -722,6 +754,41 @@ def test_plafond_atteint_avant_tout_envoi(mois, jour, duree):
 
 def test_reponse_conforme():
     assert ia.IaClaude(FauxClient('{"groupes": [[1, 2]]}'), ia.Compteur(0, lambda *_: None)).demander("s", "m", SCHEMA) == {"groupes": [[1, 2]]}
+
+
+def test_images_envoyees_avant_le_message_et_refus_sans_gravite(monkeypatch):
+    recu = {}
+    client = FauxClient('{"groupes": []}')
+    monkeypatch.setattr(client, "stream", lambda **demande: recu.update(demande) or client)
+    ia.IaClaude(client, ia.Compteur(0, lambda *_: None)).demander("s", "m", SCHEMA, [("image/jpeg", JPEG)])
+    texte, image, message = recu["messages"][0]["content"]
+    assert (texte["text"], message["text"]) == ("Image 1 :", "m")
+    assert image["source"] == {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(JPEG).decode()}
+    for erreur, attendue in ((refus_ia(400, "image too large"), ia.ErreurIA), (SANS_CREDIT, anthropic.APIStatusError)):
+        def refuser(erreur=erreur, **_):
+            raise erreur
+
+        monkeypatch.setattr(client, "stream", refuser)
+        with pytest.raises(attendue):
+            ia.IaClaude(client, ia.Compteur(0, lambda *_: None)).demander("s", "m", SCHEMA, [("image/jpeg", JPEG)])
+
+
+def test_un_sujet_de_baidu_garde_son_score():
+    sujet = tete("外滩", {"CN": 7_800_000})
+    e = edition.preparer(FausseIa(), FaussePresse(), [*sujets_france(1), sujet], JOUR, MAINTENANT)
+    fiches = json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["fiches"]
+    assert [(f["volume_monde"], f["score_baidu"]) for f in fiches if f["pays"] == ["CN"]] == [(0, 7_800_000)]
+
+
+def test_la_courbe_montre_les_mots_tapes_dans_le_pays_ou_le_sujet_pese_le_plus():
+    groupes = {"evenements": [groupe([1, 2, 3], "Hull - Liverpool"), groupe([4], "外滩")], "pratiques": []}
+    sujets = [tete("hull vs liverpool", {"GB": 200, "US": 100}), tete("hull city – liverpool", {"FR": 50}), tete("hull", {"GB": 300}), tete("外滩", {"CN": 9})]
+    e = edition.preparer(FausseIa(groupes), FaussePresse(), sujets, JOUR, MAINTENANT)
+    fiches = json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["fiches"]
+    match, chine = sorted(fiches, key=lambda f: f["pays"] == ["CN"])
+    assert match["courbe_france"] == {"pays": "FR", "mots": ["hull city – liverpool"]}
+    assert match["courbe_monde"] == {"pays": "GB", "mots": ["hull", "hull vs liverpool"]}
+    assert chine["courbe_france"] is None and chine["courbe_monde"] is None
 
 
 # --- État et exécution ---
@@ -846,6 +913,21 @@ def test_un_echec_est_signale_a_l_application_jusqu_au_prochain_journal(robot):
         assert index["alerte"] == {"raison": raison, "jours": ["2026-12-24"]}
     robot.lancer(26)
     assert "alerte" not in robot.deposes[-1][1]
+
+
+@pytest.mark.parametrize("depenses, raison", [({"2026-12": 4.99}, "plafond"), ({"2026-12": 1.0, "2026-12-25": 0.99}, "plafond_jour")])
+def test_chaque_plafond_a_son_alerte(robot, monkeypatch, tmp_path, depenses, raison):
+    enregistrer(Etat(depenses, {}), tmp_path / "etat.json")
+    client = FauxClient("{}")
+    monkeypatch.setattr(cli, "preparer", edition.preparer)
+    monkeypatch.setattr(cli.anthropic, "Anthropic", lambda **_: client)
+    monkeypatch.setattr(cli, "collecter", lambda jour, _: {"FR": [Tendance("FR", "sujet", 10, ())]})
+    deposes = []
+    depot = SimpleNamespace(deposer=lambda nom, contenu: deposes.append(json.loads(contenu)))
+    with pytest.raises(ia.PlafondAtteint):
+        cli.preparer_journaux(depot, ia.MODELE, False, tmp_path, datetime(2026, 12, 25, 3, tzinfo=timezone.utc))
+    assert [d["alerte"] for d in deposes] == [{"raison": raison, "jours": ["2026-12-24"]}]
+    assert client.appels == 0
 
 
 def test_un_jour_impossible_n_empeche_pas_les_autres(robot):

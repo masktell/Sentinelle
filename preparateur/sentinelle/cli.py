@@ -17,7 +17,7 @@ from .attente import Attente
 from .classements import Classements
 from .edition import classement, comparer, en_json, fichier_index, fichier_jour, preparer
 from .etat import charger, enregistrer
-from .ia import MODELE, TARIFS, Compteur, ErreurIA, IaClaude, PlafondAtteint
+from .ia import MODELE, TARIFS, Compteur, ErreurIA, IaClaude, PlafondAtteint, credit_epuise
 from .pcloud import DepotPcloud, ErreurDepot
 from .tendances import PARIS, ErreurTendances, collecter, collecter_jours, reunir
 from .youtube import YouTube
@@ -94,7 +94,7 @@ def preparer_journaux(
     try:
         _preparer_journaux(depot, modele, refaire, donnees, maintenant, choisis)
     except Exception as e:
-        raison = "credit" if credit_epuise(e) else "plafond" if isinstance(e, PlafondAtteint) else "panne"
+        raison = "credit" if credit_epuise(e) else e.raison if isinstance(e, PlafondAtteint) else "panne"
         alerte = {"raison": raison, "jours": [j.isoformat() for j in Attente(donnees / "attente").jours()]}
         try:
             depot.deposer(*fichier_index(charger(donnees / "etat.json").jours, datetime.now(timezone.utc), alerte))
@@ -184,10 +184,6 @@ def _journal(
     if hier is not None:
         comparer(ia, edition, hier)
     return *fichier_jour(edition, jour, len(tendances), maintenant), classement(edition)
-
-
-def credit_epuise(e: Exception) -> bool:
-    return isinstance(e, anthropic.APIStatusError) and (e.status_code == 402 or "credit balance" in str(e).lower())
 
 
 def main() -> int:

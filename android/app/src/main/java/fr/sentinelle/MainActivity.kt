@@ -14,6 +14,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import coil3.SingletonImageLoader
 import fr.sentinelle.donnees.FORMAT
 import fr.sentinelle.donnees.Kiosque
 import fr.sentinelle.donnees.Memoire
@@ -22,6 +23,7 @@ import fr.sentinelle.ui.Application
 import fr.sentinelle.ui.JournalViewModel
 import fr.sentinelle.ui.Reglages
 import fr.sentinelle.ui.ThemeSentinelle
+import fr.sentinelle.ui.chargeurPhotos
 import java.io.File
 import kotlinx.coroutines.launch
 
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
         val barre = SystemBarStyle.dark(Color.TRANSPARENT) // le thème est toujours sombre
         enableEdgeToEdge(barre, barre)
         super.onCreate(savedInstanceState)
+        SingletonImageLoader.setSafe(::chargeurPhotos)
         setContent {
             val version by nouvelleVersion.nom.collectAsStateWithLifecycle()
             ThemeSentinelle { Application(modele, version) }

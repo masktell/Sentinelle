@@ -15,9 +15,10 @@ import urllib.request
 import urllib.robotparser
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
+from itertools import islice
 from threading import Lock
 from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
 
@@ -34,6 +35,7 @@ IMAGE_MIN = 10_000  # octets ; en dessous, c'est une vignette ou un logo
 VIDEOS_PAR_ARTICLE = 4
 ATTENTES_COMMONS = (5, 10, 20)  # secondes ; Wikimedia Commons refuse souvent une recherche, puis l'accepte
 LARGEUR_MIN = 1000  # pixels, pour une illustration
+ILLUSTRATIONS = 4  # photos libres proposées au choix
 
 journal = logging.getLogger(__name__)
 
@@ -43,6 +45,17 @@ class Lien:
     url: str
     titre: str
     site: str
+
+
+@dataclass(frozen=True)
+class Photo:
+    url: str
+    site: str  # le journal, ou l'auteur et la licence
+    contenu: bytes = field(repr=False)
+
+    @property
+    def genre(self) -> str:
+        return genre_image(self.contenu)
 
 
 @dataclass(frozen=True)
@@ -71,12 +84,20 @@ def telecharger(url: str) -> str:
         return contenu.decode("utf-8", "replace")
 
 
-def est_une_photo(url: str) -> bool:
-    """Vrai si l'adresse donne bien une image, ni minuscule ni trop lourde pour un téléphone."""
+def genre_image(contenu: bytes) -> str:
+    """Le format d'après les premiers octets ; vide s'il n'est pas lu partout."""
+    if contenu[:4] == b"RIFF" and contenu[8:12] == b"WEBP":
+        return "image/webp"
+    debuts = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG\r\n\x1a\n": "image/png", b"GIF8": "image/gif"}
+    return next((genre for debut, genre in debuts.items() if contenu.startswith(debut)), "")
+
+
+def telecharger_photo(url: str) -> bytes:
+    """L'image, ou rien si elle est minuscule, trop lourde pour un téléphone ou d'un format inconnu."""
     requete = urllib.request.Request(en_ascii(url), headers={"User-Agent": AGENT, "Accept": "image/*"})
     with urllib.request.urlopen(requete, timeout=DELAI) as reponse:
-        genre = reponse.headers.get_content_type()
-        return genre.startswith("image/") and "svg" not in genre and IMAGE_MIN <= len(reponse.read(TAILLE_MAX + 1)) <= TAILLE_MAX
+        contenu = reponse.read(TAILLE_MAX + 1)
+    return contenu if IMAGE_MIN <= len(contenu) <= TAILLE_MAX and genre_image(contenu) else b""
 
 
 def _hote(url: str) -> str:
@@ -92,10 +113,10 @@ def _hote(url: str) -> str:
 class Presse:
     """Recherche et lecture. `lire` donne le contenu d'une adresse ; `OSError` en cas d'échec."""
 
-    def __init__(self, lire=telecharger, est_une_photo=est_une_photo, attendre=time.sleep) -> None:
+    def __init__(self, lire=telecharger, telecharger_photo=telecharger_photo, attendre=time.sleep) -> None:
         self._attendre = attendre
         self._lire = lire
-        self._est_une_photo = est_une_photo
+        self._telecharger_photo = telecharger_photo
         self._regles: dict[str, urllib.robotparser.RobotFileParser] = {}
         self._verrou = Lock()
 
@@ -128,18 +149,19 @@ class Presse:
                     break
         return articles
 
-    def photo(self, articles: Iterable[Article]) -> dict | None:
-        """La première photo qui s'affiche vraiment, avec le journal d'où elle vient."""
-        for a in articles:
-            try:
-                if a.image and self._permis(a.image) and self._est_une_photo(a.image):
-                    return {"url": en_ascii(a.image), "site": a.site}
-            except (OSError, http.client.HTTPException, ValueError):
-                continue
-        return None
+    def photos(self, articles: Iterable[Article]) -> list[Photo]:
+        """Les images de partage qui s'affichent vraiment, chacune avec le journal d'où elle vient."""
+        return [p for a in articles if a.image and self._permis(a.image) and (p := self._photo(a.image, a.site))]
 
-    def illustration(self, theme: str) -> dict | None:
-        """Une photo libre de Wikimedia Commons sur ce thème, avec son auteur et sa licence."""
+    def _photo(self, url: str, site: str) -> Photo | None:
+        try:
+            contenu = self._telecharger_photo(url)
+        except (OSError, http.client.HTTPException, ValueError):
+            return None
+        return Photo(en_ascii(url), site, contenu) if contenu else None
+
+    def illustrations(self, theme: str) -> list[Photo]:
+        """Quelques photos libres de Wikimedia Commons sur ce thème, avec leur auteur et leur licence."""
         parametres = {
             "action": "query", "format": "json", "generator": "search", "gsrsearch": f"{theme} filetype:bitmap", "gsrnamespace": 6, "gsrlimit": 20,
             "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata", "iiurlwidth": 1280, "iiextmetadatafilter": "Artist|LicenseShortName",
@@ -149,27 +171,22 @@ class Presse:
                 reponse = json.loads(self._lire(f"https://commons.wikimedia.org/w/api.php?{urlencode(parametres)}"))
                 if "error" not in reponse:
                     pages = sorted(reponse.get("query", {}).get("pages", {}).values(), key=lambda p: p["index"])
-                    return next(filter(None, map(self._libre, pages)), None)
+                    return list(islice(filter(None, map(self._libre, pages)), ILLUSTRATIONS))
             except (OSError, http.client.HTTPException, ValueError, LookupError, TypeError, AttributeError) as e:
                 journal.warning("Illustration « %s » : %s.", theme, type(e).__name__)
             if attente is not None:
                 self._attendre(attente)
-        return None
+        return []
 
-    def _libre(self, page: dict) -> dict | None:
+    def _libre(self, page: dict) -> Photo | None:
         info = page["imageinfo"][0]
         if info["mime"] not in ("image/jpeg", "image/png", "image/webp") or info["width"] < max(LARGEUR_MIN, info["height"]):
             return None
         url = (info.get("thumburl") or info["url"]).split("?")[0]
-        try:
-            if not self._est_une_photo(url):
-                return None
-        except (OSError, http.client.HTTPException, ValueError):
-            return None
         auteur, licence = (
             " ".join(html.unescape(_BALISE.sub("", info["extmetadata"].get(champ, {}).get("value", ""))).split())[:60] for champ in ("Artist", "LicenseShortName")
         )
-        return {"url": en_ascii(url), "site": ", ".join(filter(None, (auteur, "Wikimedia Commons", licence)))}
+        return self._photo(url, ", ".join(filter(None, (auteur, "Wikimedia Commons", licence))))
 
     def _liens(self, recherches, maintenant) -> Iterator[Lien]:
         vus: set[str] = set()

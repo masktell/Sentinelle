@@ -72,6 +72,7 @@ import fr.sentinelle.donnees.Video
 import fr.sentinelle.donnees.dateLongue
 import fr.sentinelle.donnees.nomPays
 import fr.sentinelle.donnees.volume
+import java.time.LocalDate
 import kotlin.math.abs
 
 private val FORME = RoundedCornerShape(16.dp)
@@ -109,7 +110,7 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
                 fiche != null -> {
                     val fermer = { rang = -1; modele.finirFiche() }
                     BackHandler(onBack = fermer)
-                    EcranFiche(fiche, rubrique, fermer)
+                    EcranFiche(fiche, rubrique, LocalDate.parse(journal.jour), fermer)
                 }
                 else -> EcranListe(
                     etat, journal, rubrique, nouvelleVersion, listes,
@@ -241,8 +242,8 @@ private fun Repere(fiche: Fiche, rubrique: Rubrique) {
             Text(genre.nom, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = genre.couleur)
             if (precision.isNotEmpty()) Text(precision, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        // Un sujet connu seulement par Baidu n'a pas de nombre de recherches.
-        if (monde && fiche.volumeMonde > 0) Text("${volume(fiche.volumeMonde)} recherches", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val interet = if (monde) fiche.interetMonde() else null
+        if (interet != null) Text(interet, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -266,7 +267,7 @@ private fun Lecture(taille: Dp) = Canvas(Modifier.size(taille)) {
 // --- Fiche ------------------------------------------------------------------
 
 @Composable
-fun EcranFiche(fiche: Fiche, rubrique: Rubrique, onRetour: () -> Unit) =
+fun EcranFiche(fiche: Fiche, rubrique: Rubrique, jour: LocalDate, onRetour: () -> Unit) =
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
         Box {
             if (fiche.image != null) Photo(fiche, Modifier.fillMaxWidth().aspectRatio(4f / 3f), null)
@@ -292,6 +293,7 @@ fun EcranFiche(fiche: Fiche, rubrique: Rubrique, onRetour: () -> Unit) =
                 Text("Pourquoi on en parle", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = genre(fiche.categorie).couleur)
                 Text(fiche.pourquoi, fontSize = 17.sp, lineHeight = 25.sp)
             }
+            fiche.courbe(rubrique)?.let { CarteGraphique(it, jour, Modifier.fillMaxWidth().panneau()) }
             fiche.article.forEachIndexed { i, paragraphe ->
                 TexteFiche(paragraphe)
                 if (i == 0 && fiche.video != null) CarteVideo(fiche.video)
@@ -362,7 +364,7 @@ private fun Sources(fiche: Fiche) = Column {
 }
 
 @Composable
-private fun ouvrirLien(url: String): () -> Unit {
+internal fun ouvrirLien(url: String): () -> Unit {
     val liens = LocalUriHandler.current
     return { if (url.startsWith("https://") || url.startsWith("http://")) runCatching { liens.openUri(url) } }
 }

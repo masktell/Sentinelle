@@ -1,11 +1,16 @@
 package fr.sentinelle.donnees
 
+import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 const val VERSION_LUE = 1
 val FORMAT = Json { ignoreUnknownKeys = true }
@@ -25,9 +30,15 @@ data class Alerte(val raison: String, val jours: List<String> = emptyList()) {
             1 -> "Le journal manquant sera préparé au prochain passage du robot."
             else -> "Les ${jours.size} journaux manquants seront préparés aux prochains passages du robot."
         }
+        val moisProchain = when (jours.size) {
+            0 -> "Le robot reprendra le mois prochain."
+            1 -> "Le journal manquant sera préparé le mois prochain."
+            else -> "Les ${jours.size} journaux manquants seront préparés le mois prochain."
+        }
         return when (raison) {
             "credit" -> "Crédit Claude épuisé : rechargez-le. $suite"
-            "plafond" -> "Le plafond de dépenses du mois est atteint. $suite"
+            "plafond" -> "Robot bloqué : le plafond de dépenses du mois est atteint. $moisProchain"
+            "plafond_jour" -> "Robot bloqué : le plafond de dépenses du jour est atteint. $suite"
             else -> "Le robot n’a pas pu préparer le dernier journal. $suite"
         }
     }
@@ -77,7 +88,55 @@ data class Fiche(
     val pays: List<String> = emptyList(),
     @SerialName("volume_france") val volumeFrance: Int = 0,
     @SerialName("volume_monde") val volumeMonde: Int = 0,
-)
+    /** Donné par Baidu pour la Chine : ce n'est pas un nombre de recherches. */
+    @SerialName("score_baidu") val scoreBaidu: Int = 0,
+    @SerialName("courbe_france") val courbeFrance: Courbe? = null,
+    @SerialName("courbe_monde") val courbeMonde: Courbe? = null,
+) {
+    /** Les mots à montrer sur Google Trends. Un ancien journal ne les précise pas : le mot le plus tapé les remplace. */
+    fun courbe(rubrique: Rubrique): Courbe? {
+        val precise = if (rubrique == Rubrique.FRANCE) courbeFrance else courbeMonde
+        val lieu = if (rubrique == Rubrique.FRANCE) "FR".takeIf { volumeFrance > 0 } else pays.firstOrNull { it != "CN" }
+        return precise ?: if (lieu != null && recherches.isNotEmpty()) Courbe(lieu, recherches.take(1)) else null
+    }
+
+    /** L'intérêt pour le sujet dans le monde ; nul si rien ne le mesure. */
+    fun interetMonde(): String? = when {
+        volumeMonde > 0 -> "${volume(volumeMonde)} recherches"
+        scoreBaidu > 0 -> "Score Baidu : ${milliers(scoreBaidu)}"
+        "CN" in pays -> "En tête des sujets sur Baidu"
+        else -> null
+    }
+}
+
+/** Des mots à comparer sur Google Trends, dans un pays. */
+@Serializable
+data class Courbe(val pays: String, val mots: List<String>) {
+    /** Le graphique que Google propose d'intégrer. */
+    fun graphique(jour: LocalDate, aujourdhui: LocalDate): String {
+        val demande = buildJsonObject {
+            putJsonArray("comparisonItem") {
+                for (mot in mots) addJsonObject {
+                    put("keyword", mot)
+                    put("geo", pays)
+                    put("time", periode(jour, aujourdhui))
+                }
+            }
+            put("category", 0)
+            put("property", "")
+        }
+        return "https://trends.google.com/trends/embed/explore/TIMESERIES?req=${coder(demande.toString())}&tz=-60&hl=fr"
+    }
+
+    fun page(jour: LocalDate, aujourdhui: LocalDate): String =
+        "https://trends.google.com/trends/explore?date=${coder(periode(jour, aujourdhui))}&geo=$pays&q=${coder(mots.joinToString(","))}&hl=fr"
+
+    /** Heure par heure pour les derniers jours ; ensuite, Google ne donne plus qu'un point par jour. */
+    private fun periode(jour: LocalDate, aujourdhui: LocalDate): String =
+        if (jour >= aujourdhui.minusDays(5)) "now 7-d" else "${jour.minusDays(15)} ${jour.plusDays(2)}"
+
+    private fun coder(texte: String) = URLEncoder.encode(texte, "UTF-8").replace("+", "%20")
+}
 
 @Serializable
 data class Source(val site: String, val titre: String, val url: String)
@@ -104,4 +163,6 @@ fun dateLongue(jour: String): String = runCatching {
 fun nomPays(code: String): String = Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.FRENCH)
 
 /** « 100 000+ » : Google arrondit vers le bas. */
-fun volume(nombre: Int): String = "%,d".format(Locale.ROOT, nombre).replace(',', '\u202F') + "+"
+fun volume(nombre: Int): String = milliers(nombre) + "+"
+
+fun milliers(nombre: Int): String = "%,d".format(Locale.ROOT, nombre).replace(',', '\u202F')

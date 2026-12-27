@@ -7,7 +7,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
-from .articles import Article
+from .articles import Article, Photo
 from .ia import ErreurIA, Ia
 from .tendances import FRANCE, Sujet, cle, hors_france, par_habitant, total
 from .youtube import Video
@@ -43,6 +43,7 @@ SCHEMA_FICHE = _objet(
     lieux={"type": "array", "items": TEXTE}, en_bref=TEXTE, pourquoi=TEXTE, article={"type": "array", "items": TEXTE}, sources_utilisees=ENTIERS, video={"type": "integer"},
     illustration=TEXTE,
 )
+SCHEMA_PHOTO = _objet(images={"type": "array", "items": _objet(numero={"type": "integer"}, montre=TEXTE, convient={"type": "boolean"})}, choix={"type": "integer"})
 SCHEMA_DOUBLONS = _objet(groupes={"type": "array", "items": ENTIERS})
 SCHEMA_PREUVES = _objet(sujets={"type": "array", "items": _objet(numero={"type": "integer"}, preuve=TEXTE, prouve={"type": "boolean"})})
 SCHEMA_ENQUETE = _objet(recherches={"type": "array", "items": _objet(requete=TEXTE, langue=TEXTE)})
@@ -57,6 +58,7 @@ class Evenement:
     requetes: list[tuple[str, str]] = field(default_factory=list)  # (recherche de presse, langue)
     tete: dict[str, int] = field(default_factory=dict)  # comme `volumes`, pour les recherches du top 10 de chaque pays
     liees: list[str] = field(default_factory=list)  # ce que les gens tapaient aussi, selon Google
+    mots: dict[str, dict[str, int]] = field(default_factory=dict)  # pays -> mots tapés là-bas -> recherches
 
     @property
     def total(self) -> int:
@@ -80,6 +82,9 @@ class Evenement:
         for cumul, volumes in ((self.volumes, autre.volumes), (self.tete, autre.tete)):
             for pays, volume in volumes.items():
                 cumul[pays] = cumul.get(pays, 0) + volume
+        mots = autre.mots if isinstance(autre, Evenement) else {pays: {autre.nom: volume} for pays, volume in autre.volumes.items()}
+        for pays, tapes in mots.items():
+            self.mots.setdefault(pays, {}).update(tapes)
 
     def absorber(self, autre: Evenement) -> None:
         """Le même événement sous un autre nom : les recherches s'additionnent."""
@@ -207,8 +212,8 @@ lettres (US, UA, CD). Ce n'est pas forcément là où les gens l'ont cherché. L
 - pourquoi : une ou deux phrases sur ce qui a déclenché l'intérêt. Ne répète pas en_bref.
 - article : 3 à 5 paragraphes de 40 à 80 mots : les faits, puis le contexte, puis la suite attendue si elle est connue. \
 Explique en passant qui sont les personnes et les sigles. Entoure de ** les 3 à 6 passages les plus importants de l'article.
-- illustration : un à trois mots anglais pour trouver une photo d'archives sur le thème, un objet ou un lieu courant : seismogram, ballot \
-box, football stadium. Jamais une personne.
+- illustration : deux recherches de photo d'archives, séparées par un point-virgule, d'un à trois mots anglais chacune : d'abord un \
+objet ou un lieu précis du sujet, puis plus large, le pays ou la ville : seismogram; Bogota skyline. Jamais une personne.
 - sources_utilisees : les numéros des articles dont tu t'es servi.
 - video : 0 dans la plupart des cas. Donne le numéro d'une vidéo proposée seulement si l'événement lui-même a été filmé et que \
 la vidéo montre ces images : but ou action du match, accident, catastrophe, scène publique, déclaration prononcée devant les \
@@ -239,6 +244,30 @@ def ecrire(ia: Ia, evenement: Evenement, articles: list[Article], jour: date, vi
         if defauts := controler(fiche, len(articles)):
             raise ErreurIA(" ; ".join(defauts))
     return fiche
+
+
+_PHOTO = """Tu choisis la photo d'un article de presse. Pour chaque image numérotée : `montre`, ce qu'on y voit, en moins de dix mots ; \
+`convient`, si un lecteur comprend tout de suite le rapport avec l'article.
+Ne conviennent pas : logo ou nom d'un média, d'un site ou d'une marque, visuel passe-partout, image faite surtout de texte, \
+image cassée ou presque vide, scène ou lieu d'un autre sujet.
+Convient : une photo des faits, des personnes, du lieu, ou une photo d'archives d'un objet ou d'un lieu au cœur de l'article.
+choix : le numéro de la meilleure image qui convient ; à égalité, une vraie photo plutôt qu'un dessin ou un schéma. 0 si aucune ne convient."""
+
+
+def choisir_photo(ia: Ia, fiche: dict, photos: Sequence[Photo]) -> Photo | None:
+    """La photo qui va le mieux avec la fiche, ou rien si aucune ne convient. Sans avis de l'IA, la première."""
+    if not photos:
+        return None
+    message = f"ARTICLE : {fiche['titre']}\n{fiche['en_bref']}"
+    try:
+        reponse = ia.demander(_PHOTO, message, SCHEMA_PHOTO, [(p.genre, p.contenu) for p in photos])
+    except ErreurIA as erreur:
+        journal.warning("Choix de la photo impossible : %s.", erreur)
+        return photos[0]
+    for image in reponse["images"]:
+        if not image["convient"] and 1 <= image["numero"] <= len(photos):
+            journal.info("Photo refusée pour « %s » : %s (%s).", fiche["titre"], image["montre"], photos[image["numero"] - 1].site)
+    return photos[reponse["choix"] - 1] if 1 <= reponse["choix"] <= len(photos) else None
 
 
 def controler(fiche: dict, nombre_articles: int) -> list[str]:

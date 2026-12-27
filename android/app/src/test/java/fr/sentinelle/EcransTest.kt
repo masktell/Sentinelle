@@ -2,6 +2,10 @@ package fr.sentinelle
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +38,7 @@ import coil3.asImage
 import coil3.decode.DataSource
 import coil3.intercept.Interceptor
 import coil3.request.SuccessResult
+import fr.sentinelle.donnees.Courbe
 import fr.sentinelle.donnees.Dossier
 import fr.sentinelle.donnees.FORMAT
 import fr.sentinelle.donnees.Journal
@@ -44,15 +49,22 @@ import fr.sentinelle.donnees.Video
 import fr.sentinelle.ui.Application
 import fr.sentinelle.ui.BandeauVersion
 import fr.sentinelle.ui.Calendrier
+import fr.sentinelle.ui.ClientGraphique
 import fr.sentinelle.ui.EcranFiche
 import fr.sentinelle.ui.EcranReglages
 import fr.sentinelle.ui.JournalViewModel
 import fr.sentinelle.ui.Reglages
 import fr.sentinelle.ui.ThemeSentinelle
+import fr.sentinelle.ui.clientPhotos
 import fr.sentinelle.ui.lecteurIntegre
 import java.io.File
 import java.net.URL
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -160,7 +172,7 @@ class EcransTest {
         val liens = object : UriHandler { override fun openUri(uri: String) { ouverts += uri } }
         val video = Video("https://www.youtube.com/watch?v=abc-efg_ijk", "Le but de la victoire", "YouTube", "https://i.ytimg.com/v.jpg", 42, true)
         val fiche = exemple.fiches.first().copy(video = video)
-        ecran.setContent { CompositionLocalProvider(LocalUriHandler provides liens) { ThemeSentinelle { EcranFiche(fiche, Rubrique.FRANCE) {} } } }
+        ecran.setContent { CompositionLocalProvider(LocalUriHandler provides liens) { ThemeSentinelle { EcranFiche(fiche, Rubrique.FRANCE, LocalDate.of(2026, 12, 26)) {} } } }
         ecran.onNodeWithText("42 s · Ouvrir dans YouTube ↗", useUnmergedTree = true).performScrollTo()
         capturer("5-video")
         ecran.onNodeWithText(video.titre).performClick()
@@ -174,12 +186,78 @@ class EcransTest {
     fun `une fiche du monde dit ou elle se passe, et en dessous le nombre de recherches`() {
         val fiche = exemple.fiches.first().copy(image = null, lieux = listOf("RU", "UA"), pays = List(59) { "BR" }, volumeMonde = 232_600)
         var montree by mutableStateOf(fiche)
-        ecran.setContent { ThemeSentinelle { EcranFiche(montree, Rubrique.MONDE) {} } }
+        ecran.setContent { ThemeSentinelle { EcranFiche(montree, Rubrique.MONDE, LocalDate.of(2026, 12, 26)) {} } }
         ecran.onNodeWithText("Russie, Ukraine").assertIsDisplayed()
         ecran.onNodeWithText("232\u202F600+ recherches").assertIsDisplayed()
         montree = fiche.copy(lieux = listOf("CN"), pays = listOf("CN"), volumeMonde = 0)
         ecran.onNodeWithText("Chine").assertIsDisplayed()
         ecran.onNodeWithText("recherches", substring = true).assertDoesNotExist()
+        ecran.onNodeWithText("En tête des sujets sur Baidu").assertIsDisplayed()
+        montree = montree.copy(scoreBaidu = 7_800_000)
+        ecran.onNodeWithText("Score Baidu : 7\u202F800\u202F000").assertIsDisplayed()
+    }
+
+    @Test
+    fun `une fiche montre la courbe du bon pays, sauf pour un sujet de Baidu`() {
+        val match = exemple.fiches.first().copy(
+            pays = listOf("US", "GB", "FR"), volumeFrance = 50, recherches = listOf("hull"),
+            courbeFrance = Courbe("FR", listOf("hull city – liverpool")), courbeMonde = Courbe("GB", listOf("hull", "hull vs liverpool")),
+        )
+        assertEquals(match.courbeMonde, match.courbe(Rubrique.MONDE))
+        val ancien = match.copy(courbeFrance = null, courbeMonde = null)
+        assertEquals(Courbe("FR", listOf("hull")), ancien.courbe(Rubrique.FRANCE))
+        assertEquals(Courbe("US", listOf("hull")), ancien.courbe(Rubrique.MONDE))
+        var montree by mutableStateOf(match)
+        ecran.setContent { ThemeSentinelle { EcranFiche(montree, Rubrique.MONDE, LocalDate.of(2026, 12, 26)) {} } }
+        ecran.onNodeWithText("Royaume-Uni : hull · hull vs liverpool").performScrollTo().assertIsDisplayed()
+        montree = ancien.copy(pays = listOf("CN"), volumeFrance = 0)
+        ecran.onNodeWithText("Courbe des recherches").assertDoesNotExist()
+    }
+
+    @Test
+    fun `l'adresse du graphique suit le jour du journal`() {
+        val courbe = Courbe("GB", listOf("hull vs liverpool", "é&\""))
+        val recente = java.net.URLDecoder.decode(courbe.graphique(LocalDate.of(2026, 12, 26), LocalDate.of(2026, 12, 27)), "UTF-8")
+        assertEquals(
+            """https://trends.google.com/trends/embed/explore/TIMESERIES?req={"comparisonItem":[""" +
+                """{"keyword":"hull vs liverpool","geo":"GB","time":"now 7-d"},{"keyword":"é&\"","geo":"GB","time":"now 7-d"}],""" +
+                """"category":0,"property":""}&tz=-60&hl=fr""",
+            recente,
+        )
+        val ancienne = Courbe("FR", listOf("a b")).page(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 27))
+        assertEquals("https://trends.google.com/trends/explore?date=2026-11-16%202026-12-03&geo=FR&q=a%20b&hl=fr", ancienne)
+    }
+
+    @Test
+    fun `le graphique refuse deux fois est annonce indisponible`() {
+        var pannes = 0
+        val client = ClientGraphique { pannes++ }
+        val vue = WebView(ApplicationProvider.getApplicationContext())
+        val refus = WebResourceResponse("text/html", "utf-8", 429, "Too Many Requests", emptyMap(), null)
+        fun demande(principale: Boolean) = object : WebResourceRequest {
+            override fun getUrl() = Uri.parse("https://trends.google.com/x")
+            override fun isForMainFrame() = principale
+            override fun isRedirect() = false
+            override fun hasGesture() = false
+            override fun getMethod() = "GET"
+            override fun getRequestHeaders() = emptyMap<String, String>()
+        }
+        client.onReceivedHttpError(vue, demande(false), refus)
+        client.onReceivedHttpError(vue, demande(true), refus)
+        assertEquals(0, pannes)
+        client.onReceivedHttpError(vue, demande(true), refus)
+        assertEquals(1, pannes)
+    }
+
+    @Test
+    fun `les photos sont demandees au nom de l'application`() {
+        var agent: String? = null
+        val client = clientPhotos().newBuilder().addInterceptor { chaine ->
+            agent = chaine.request().header("User-Agent")
+            Response.Builder().request(chaine.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body("".toResponseBody()).build()
+        }.build()
+        client.newCall(Request.Builder().url("https://thumb.wikimedia.org/p.jpg").build()).execute().close()
+        assertEquals("Mozilla/5.0 (compatible; Sentinelle/1.0)", agent)
     }
 
     @Test
@@ -208,7 +286,7 @@ class EcransTest {
     @Test
     fun `un journal sans photo ni video reste lisible`() {
         val fiche = exemple.fiches.first().copy(image = null, video = null)
-        ecran.setContent { ThemeSentinelle { EcranFiche(fiche, Rubrique.FRANCE) {} } }
+        ecran.setContent { ThemeSentinelle { EcranFiche(fiche, Rubrique.FRANCE, LocalDate.of(2026, 12, 26)) {} } }
         ecran.onNodeWithText(fiche.titre).assertIsDisplayed()
         ecran.onNodeWithText("Photo :", substring = true).assertDoesNotExist()
         capturer("6-sans-photo")
@@ -258,6 +336,22 @@ class EcransTest {
         ecran.runOnIdle { modele.actualiser() }
         ecran.onNodeWithText(alerte).assertDoesNotExist()
     }
+
+    private fun alerteAffichee(raison: String, texte: String) {
+        reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
+        val source = FauxDossier(mapOf("index-20261226T020000Z.json" to """{"version":1,"jours":[],"alerte":{"raison":"$raison","jours":["2026-12-25"]}}"""))
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
+        ecran.setContent { ThemeSentinelle { Application(modele) } }
+        ecran.onNodeWithText(texte).assertIsDisplayed()
+    }
+
+    @Test
+    fun `le plafond du jour est signalé`() =
+        alerteAffichee("plafond_jour", "Robot bloqué : le plafond de dépenses du jour est atteint. Le journal manquant sera préparé au prochain passage du robot.")
+
+    @Test
+    fun `le plafond du mois est signalé`() =
+        alerteAffichee("plafond", "Robot bloqué : le plafond de dépenses du mois est atteint. Le journal manquant sera préparé le mois prochain.")
 
     @Test
     fun `le calendrier se lit d'un coup d'oeil`() {
