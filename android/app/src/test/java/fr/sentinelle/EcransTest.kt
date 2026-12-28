@@ -7,10 +7,13 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
@@ -38,6 +41,7 @@ import coil3.asImage
 import coil3.decode.DataSource
 import coil3.intercept.Interceptor
 import coil3.request.SuccessResult
+import fr.sentinelle.donnees.Article
 import fr.sentinelle.donnees.Courbe
 import fr.sentinelle.donnees.Dossier
 import fr.sentinelle.donnees.FORMAT
@@ -45,18 +49,27 @@ import fr.sentinelle.donnees.Favoris
 import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Kiosque
 import fr.sentinelle.donnees.LIEN_APK
+import fr.sentinelle.donnees.Lectures
 import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.donnees.Video
+import fr.sentinelle.ui.AMBRE_CLAIR
+import fr.sentinelle.ui.AMBRE_SOMBRE
+import fr.sentinelle.ui.Apparence
 import fr.sentinelle.ui.Application
 import fr.sentinelle.ui.BandeauVersion
+import fr.sentinelle.ui.CLAIR
 import fr.sentinelle.ui.Calendrier
 import fr.sentinelle.ui.ClientGraphique
 import fr.sentinelle.ui.EcranFiche
 import fr.sentinelle.ui.EcranReglages
+import fr.sentinelle.ui.Genre
 import fr.sentinelle.ui.JournalViewModel
 import fr.sentinelle.ui.Reglages
+import fr.sentinelle.ui.SOMBRE
+import fr.sentinelle.ui.TailleTexte
 import fr.sentinelle.ui.ThemeSentinelle
 import fr.sentinelle.ui.clientPhotos
+import fr.sentinelle.ui.estSombre
 import fr.sentinelle.ui.lecteurIntegre
 import java.io.File
 import java.net.URL
@@ -68,6 +81,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -88,10 +102,14 @@ class EcransTest {
         val assets = ApplicationProvider.getApplicationContext<android.content.Context>().assets
         FORMAT.decodeFromString(assets.open("exemple.json").bufferedReader().readText())
     }
-    private val reglages = object : Reglages { override var lien: String? = null }
+    private val reglages = object : Reglages {
+        override var lien: String? = null
+        override var apparence = Apparence.SOMBRE
+        override var taille = TailleTexte.NORMAL
+    }
 
     private fun ouvrir(dossier: Dossier = FauxDossier(emptyMap()), nouvelleVersion: String? = null) {
-        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), reglages, { exemple }, { dossier }, Dispatchers.Unconfined)
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), Lectures(File(temporaire.root, "lus.json")), reglages, { exemple }, { dossier }, Dispatchers.Unconfined)
         ecran.setContent { ThemeSentinelle { Application(modele, nouvelleVersion) } }
     }
 
@@ -129,7 +147,7 @@ class EcransTest {
         capturer("2-fiche")
         ecran.onNodeWithText("Recherches et pays").performScrollTo().performClick()
         capturer("3-fiche-bas")
-        ecran.onNodeWithContentDescription("Retour").performScrollTo().performClick()
+        ecran.onNodeWithContentDescription("Retour").assertIsDisplayed().performClick()
         ecran.onNodeWithText(premiere.titre).assertIsDisplayed()
         ecran.onNodeWithText("Monde").performClick()
         ecran.onNodeWithText(exemple.liste(Rubrique.MONDE).first().titre).assertIsDisplayed()
@@ -149,6 +167,79 @@ class EcransTest {
             ecran.onNode(hasText(if (titre == france) "Monde" else "France") and isSelectable()).performClick()
         }
         ecran.onNodeWithText(france).assertIsDisplayed()
+    }
+
+    @Test
+    fun `on lit le journal d'un article a l'autre, jusqu'a la fin`() {
+        ouvrir()
+        val france = exemple.liste(Rubrique.FRANCE)
+        ecran.onNodeWithText("${france.size} articles").assertIsDisplayed()
+        ecran.onNodeWithText(france[0].titre).performClick()
+        for (i in 1..france.lastIndex) {
+            ecran.onNodeWithText("France · $i sur ${france.size}").assertIsDisplayed()
+            if (i == 3) {
+                ecran.onNodeWithText("Article suivant").performScrollTo()
+                capturer("14-suivant")
+            }
+            ecran.onNodeWithText(france[i].titre).performScrollTo().performClick()
+        }
+        ecran.onNodeWithText("Article suivant").assertDoesNotExist()
+        ecran.onNodeWithContentDescription("Retour").performClick()
+        ecran.onNodeWithText(france.last().titre).assertIsDisplayed() // la liste s'ouvre sur le dernier article lu
+        ecran.onNodeWithText("Tout est lu").assertIsDisplayed()
+        capturer("15-fin")
+        ecran.onNodeWithText("Voir « Monde »").performScrollTo().performClick()
+        ecran.onNodeWithText(exemple.liste(Rubrique.MONDE).first().titre).assertIsDisplayed()
+    }
+
+    @Test
+    fun `un article ouvert est marque lu, meme apres un redemarrage`() {
+        val titre = exemple.liste(Rubrique.FRANCE).first().titre
+        ouvrir()
+        ecran.onNode(hasText(titre) and hasText("Lu")).assertDoesNotExist()
+        ecran.onNodeWithText(titre).performClick()
+        ecran.onNodeWithContentDescription("Retour").performClick()
+        ecran.onNode(hasText(titre) and hasText("Lu")).assertIsDisplayed()
+        ecran.onNodeWithText("1 lu", substring = true).assertIsDisplayed()
+        capturer("16-lu")
+        assertEquals(setOf(Article(exemple.jour, Rubrique.MONDE, exemple.liste(Rubrique.FRANCE).first()).cle), Lectures(File(temporaire.root, "lus.json")).lire())
+    }
+
+    @Test
+    fun `la fiche explique la pastille`() {
+        ouvrir()
+        ecran.onNodeWithText(exemple.liste(Rubrique.FRANCE)[1].titre).performClick()
+        ecran.onNodeWithText("1 place de moins qu’hier").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `le mode clair et la taille du texte s'appliquent tout de suite`() {
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), Lectures(File(temporaire.root, "lus.json")), reglages, { exemple }, { FauxDossier(emptyMap()) }, Dispatchers.Unconfined)
+        ecran.setContent {
+            val etat by modele.etat.collectAsState()
+            ThemeSentinelle(etat.apparence.estSombre(), etat.taille) { Application(modele) }
+        }
+        ecran.onNodeWithContentDescription("Réglages").performClick()
+        ecran.onNodeWithText("Clair").performClick()
+        ecran.onNodeWithText("Très grand").performClick()
+        assertEquals(Apparence.CLAIR to TailleTexte.TRES_GRAND, reglages.apparence to reglages.taille)
+        capturer("17-reglages-clair")
+        ecran.onNodeWithContentDescription("Retour").performClick()
+        capturer("18-tres-grand")
+        ecran.runOnIdle { modele.changerTaille(TailleTexte.NORMAL) }
+        capturer("19-france-clair")
+        ecran.onNodeWithText(exemple.liste(Rubrique.FRANCE).first().titre).performClick()
+        capturer("20-fiche-claire")
+    }
+
+    @Test
+    fun `chaque texte se detache assez de son fond`() {
+        fun rapport(a: Color, b: Color) = (maxOf(a.luminance(), b.luminance()) + 0.05) / (minOf(a.luminance(), b.luminance()) + 0.05)
+        for ((couleurs, ambre, genres) in listOf(
+            Triple(SOMBRE, AMBRE_SOMBRE, Genre.entries.map { it.surSombre }), Triple(CLAIR, AMBRE_CLAIR, Genre.entries.map { it.surClair }),
+        )) for (texte in genres + ambre + couleurs.primary + couleurs.onSurface + couleurs.onSurfaceVariant) for (fond in listOf(couleurs.background, couleurs.surfaceContainer)) {
+            assertTrue("$texte sur $fond : ${rapport(texte, fond)}", rapport(texte, fond) >= 4.5)
+        }
     }
 
     @Test
@@ -210,7 +301,7 @@ class EcransTest {
     fun `un article mis en favori se retrouve dans l'onglet, meme sans son journal`() {
         reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
         var source = dossier("2026-12-23")
-        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), Lectures(File(temporaire.root, "lus.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
         ecran.setContent { ThemeSentinelle { Application(modele) } }
         ecran.onNodeWithText("Favoris").performClick()
         ecran.onNodeWithText("Touchez l’étoile", substring = true).assertIsDisplayed()
@@ -398,7 +489,7 @@ class EcransTest {
         val jours = """"version":1,"jours":[{"jour":"2026-12-23","fichier":"$nom"}]"""
         val echec = mapOf("index-20261226T020000Z.json" to """{$jours,"alerte":{"raison":"credit","jours":["2026-12-25","2026-12-24"]}}""", nom to journal("2026-12-23", "Ancien"))
         var source = FauxDossier(echec)
-        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), Lectures(File(temporaire.root, "lus.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
         ecran.setContent { ThemeSentinelle { Application(modele) } }
         val alerte = "Crédit Claude épuisé : rechargez-le. Les 2 journaux manquants seront préparés aux prochains passages du robot."
         ecran.onNodeWithText(alerte).assertIsDisplayed()
@@ -412,7 +503,7 @@ class EcransTest {
     private fun alerteAffichee(raison: String, texte: String) {
         reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
         val source = FauxDossier(mapOf("index-20261226T020000Z.json" to """{"version":1,"jours":[],"alerte":{"raison":"$raison","jours":["2026-12-25"]}}"""))
-        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), Lectures(File(temporaire.root, "lus.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
         ecran.setContent { ThemeSentinelle { Application(modele) } }
         ecran.onNodeWithText(texte).assertIsDisplayed()
     }
@@ -440,7 +531,7 @@ class EcransTest {
     fun `un journal qui arrive ne remplace pas la fiche en cours de lecture`() {
         reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
         var source = dossier("2026-12-23")
-        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), Lectures(File(temporaire.root, "lus.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
         ecran.setContent { ThemeSentinelle { Application(modele) } }
         ecran.onNodeWithText("Journal du 2026-12-23").performClick()
         source = dossier("2026-12-23", "2026-12-24")
@@ -455,7 +546,7 @@ class EcransTest {
     fun `les credits menent a github et a buy me a coffee`() {
         val ouverts = mutableListOf<String>()
         val liens = object : UriHandler { override fun openUri(uri: String) { ouverts += uri } }
-        ecran.setContent { ThemeSentinelle { CompositionLocalProvider(LocalUriHandler provides liens) { EcranReglages({ null }) {} } } }
+        ecran.setContent { ThemeSentinelle { CompositionLocalProvider(LocalUriHandler provides liens) { EcranReglages(Apparence.SOMBRE, TailleTexte.NORMAL, {}, {}, { null }) {} } } }
         ecran.onNodeWithText("github.com/masktell").performScrollTo().performClick()
         ecran.onNodeWithText("M’offrir un café avec Buy Me a Coffee").performScrollTo().performClick()
         assertEquals(listOf("https://github.com/masktell", "https://buymeacoffee.com/masktell"), ouverts)

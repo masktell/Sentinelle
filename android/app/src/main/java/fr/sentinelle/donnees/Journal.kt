@@ -124,6 +124,9 @@ data class Fiche(
         return "$nombre recherches / million d’hab."
     }
 
+    /** Environ 240 mots par minute, la vitesse moyenne d'un adulte ; jamais moins d'une minute. */
+    fun minutes(): Int = ((listOf(enBref, pourquoi) + article).sumOf { it.trim().split(' ').size } / 240.0).roundToInt().coerceAtLeast(1)
+
     private fun google(nombre: Int) = "Google : ${volume(nombre)}"
 }
 

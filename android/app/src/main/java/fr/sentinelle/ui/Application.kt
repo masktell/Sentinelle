@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,26 +20,36 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
@@ -61,6 +74,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -100,6 +114,8 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
     var favoris by rememberSaveable { mutableStateOf(false) }
     var recherche by rememberSaveable { mutableStateOf(false) }
     var demande by rememberSaveable { mutableStateOf("") }
+    /** L'article atteint par « Article suivant » : la liste s'ouvrira sur lui ; −1 pour la laisser où elle était. */
+    var repere by rememberSaveable { mutableIntStateOf(-1) }
     /** L'article ouvert depuis les favoris ou la recherche. */
     var ouvert by remember { mutableStateOf<Article?>(null) }
     // Garde la place dans chaque liste pendant la lecture d'une fiche.
@@ -113,28 +129,41 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
             when {
                 reglages -> {
                     BackHandler { reglages = false }
-                    EcranReglages(modele::changerLien) { reglages = false }
+                    EcranReglages(etat.apparence, etat.taille, modele::changerApparence, modele::changerTaille, modele::changerLien) { reglages = false }
                 }
                 article != null -> {
                     val fermer = { if (ouvert != null) ouvert = null else { rang = -1; modele.finirFiche() } }
                     BackHandler(onBack = fermer)
-                    EcranFiche(
-                        article.fiche, article.rubrique, LocalDate.parse(article.jour),
-                        favori = etat.favoris.any(article::estLeMeme), onFavori = { modele.basculerFavori(article) }, onRetour = fermer,
-                    )
+                    LaunchedEffect(article.cle) { modele.marquerLu(article) }
+                    // Une fiche neuve à chaque article : elle s'ouvre en haut, vidéo arrêtée.
+                    key(article.cle) {
+                        val fiches = if (ouvert == null) journal?.liste(rubrique).orEmpty() else emptyList()
+                        EcranFiche(
+                            article.fiche, article.rubrique, LocalDate.parse(article.jour),
+                            place = if (fiches.isEmpty()) "${dateAnnee(article.jour)} · ${article.rubrique.nom}" else "${rubrique.nom} · ${rang + 1} sur ${fiches.size}",
+                            marque = journal?.takeIf { fiches.isNotEmpty() }?.let { marque(it, rubrique, rang) },
+                            favori = etat.favoris.any(article::estLeMeme), onFavori = { modele.basculerFavori(article) },
+                            suite = {
+                                val suivant = fiches.getOrNull(rang + 1)
+                                if (suivant != null) ArticleSuivant(suivant, rubrique) { rang += 1; repere = rang }
+                                else if (fiches.isNotEmpty()) FinDeListe(rubrique) { fermer(); rubrique = rubrique.autre() }
+                            },
+                            onRetour = fermer,
+                        )
+                    }
                 }
                 recherche -> {
                     val fermer = { recherche = false; demande = ""; modele.finirRecherche() }
                     BackHandler(onBack = fermer)
-                    EcranRecherche(demande, etat.resultats, listes, onTexte = { demande = it }, onChercher = modele::chercher, onArticle = { ouvert = it }, onRetour = fermer)
+                    EcranRecherche(demande, etat.resultats, etat.lus, listes, onTexte = { demande = it }, onChercher = modele::chercher, onArticle = { ouvert = it }, onRetour = fermer)
                 }
                 else -> EcranListe(
-                    etat, journal, rubrique, favoris, nouvelleVersion, listes,
+                    etat, journal, rubrique, favoris, nouvelleVersion, listes, repere, onRepere = { repere = -1 },
                     onRubrique = { rubrique = it; favoris = false }, onFavoris = { favoris = true }, onRecherche = { recherche = true }, onArticle = { ouvert = it },
                     onAvant = etat.jours.getOrNull(place + 1)?.let { { modele.choisir(it) } },
                     onApres = etat.jours.getOrNull(place - 1)?.let { { modele.choisir(it) } },
                     onCalendrier = { calendrier = true },
-                    onFiche = { modele.commencerFiche(); rang = it }, onActualiser = modele::actualiser, onReglages = { reglages = true },
+                    onFiche = { modele.commencerFiche(); repere = -1; rang = it }, onActualiser = modele::actualiser, onReglages = { reglages = true },
                 )
             }
         }
@@ -147,7 +176,7 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
 @Composable
 fun EcranListe(
     etat: Etat, journal: Journal?, rubrique: Rubrique, favoris: Boolean, nouvelleVersion: String?, listes: SaveableStateHolder,
-    onRubrique: (Rubrique) -> Unit, onFavoris: () -> Unit, onRecherche: () -> Unit, onArticle: (Article) -> Unit,
+    repere: Int, onRepere: () -> Unit, onRubrique: (Rubrique) -> Unit, onFavoris: () -> Unit, onRecherche: () -> Unit, onArticle: (Article) -> Unit,
     onAvant: (() -> Unit)?, onApres: (() -> Unit)?, onCalendrier: () -> Unit, onFiche: (Int) -> Unit, onActualiser: () -> Unit, onReglages: () -> Unit,
 ) = Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -157,92 +186,142 @@ fun EcranListe(
         ) else Text(
             journal?.let { "${dateLongue(it.jour)} ▾" } ?: "Sentinelle",
             Modifier.weight(1f).then(if (journal == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Ouvrir le calendrier", onClick = onCalendrier))
-                .semantics { heading(); if (journal != null) contentDescription = dateLongue(journal.jour) },
+                .heightIn(min = 48.dp).wrapContentHeight().semantics { heading(); if (journal != null) contentDescription = dateLongue(journal.jour) },
             autoSize = TextAutoSize.StepBased(15.sp, 23.sp, 0.5.sp), maxLines = 1,
             lineHeight = 28.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
         )
-        BoutonLoupe(onRecherche)
+        BoutonIcone(Icones.Rechercher, "Rechercher", onRecherche)
         if (etat.chargement) CircularProgressIndicator(Modifier.padding(12.dp).size(22.dp), strokeWidth = 2.dp)
-        else if (!etat.exemple) BoutonSigne("↻", "Actualiser", onActualiser)
-        BoutonSigne("⚙", "Réglages", onReglages)
+        else if (!etat.exemple) BoutonIcone(Icones.Actualiser, "Actualiser", onActualiser)
+        BoutonIcone(Icones.Reglages, "Réglages", onReglages)
     }
-    Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (r in Rubrique.entries) Onglet(r.nom, !favoris && r == rubrique) { onRubrique(r) }
-            Onglet("Favoris", favoris, onFavoris)
-        }
-        if (!favoris && (onAvant != null || onApres != null)) {
-            BoutonSigne("‹", "Jour précédent", onAvant)
-            BoutonSigne("›", "Jour suivant", onApres)
+    val fiches = journal?.liste(rubrique).orEmpty()
+    if (!favoris && journal != null) Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        val lus = fiches.count { Article(journal.jour, rubrique, it).cle in etat.lus }
+        Text(
+            when {
+                fiches.isEmpty() -> ""
+                lus == fiches.size -> "Tout est lu"
+                else -> (if (fiches.size == 1) "1 article" else "${fiches.size} articles") + if (lus == 0) "" else " · $lus lu" + if (lus > 1) "s" else ""
+            },
+            Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (onAvant != null || onApres != null) {
+            BoutonIcone(Icones.Precedent, "Jour précédent", onAvant)
+            BoutonIcone(Icones.Suivant, "Jour suivant", onApres)
         }
     }
     if (nouvelleVersion != null) BandeauVersion(nouvelleVersion)
     val message = etat.message ?: if (etat.exemple) "Journal d’exemple. Ajoutez le lien de votre dossier pCloud dans les réglages." else null
     for (texte in listOfNotNull(etat.alerte, message)) Text(
         texte, Modifier.padding(horizontal = MARGE, vertical = 6.dp).fillMaxWidth().panneau().padding(16.dp, 12.dp),
-        style = MaterialTheme.typography.bodyMedium, color = AMBRE,
+        style = MaterialTheme.typography.bodyMedium, color = ambre(),
     )
     if (favoris) Box(Modifier.weight(1f).fillMaxWidth()) {
         if (etat.favoris.isEmpty()) Text(
             "Touchez l’étoile d’un article pour le retrouver ici.", Modifier.align(Alignment.Center).padding(MARGE), color = MaterialTheme.colorScheme.onSurfaceVariant,
-        ) else listes.SaveableStateProvider("favoris") { ListeArticles(etat.favoris, onArticle) }
+        ) else listes.SaveableStateProvider("favoris") { ListeArticles(etat.favoris, etat.lus, onArticle) }
     } else Box(Modifier.weight(1f)) {
-        val fiches = journal?.liste(rubrique).orEmpty()
-        if (journal == null && !etat.chargement) Text(
-            if (etat.jours.isEmpty()) "Aucun journal pour l’instant." else "Ce journal est illisible. Touchez ↻ pour le reprendre.", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (journal == null) Text(
+            when {
+                etat.chargement -> "Le journal arrive…"
+                etat.jours.isEmpty() -> "Aucun journal pour l’instant."
+                else -> "Ce journal est illisible. Touchez « Actualiser », en haut de l’écran, pour le reprendre."
+            },
+            Modifier.align(Alignment.Center).padding(MARGE), color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (journal != null && fiches.isEmpty()) Text(
             "Aucun sujet ce jour-là.", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         // Une position par jour et par rubrique : on retrouve sa place en revenant d'une fiche.
         if (fiches.isNotEmpty()) listes.SaveableStateProvider("${journal?.jour} $rubrique") {
-            LazyColumn(Modifier.fillMaxSize(), rememberLazyListState(), contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
+            val position = rememberLazyListState()
+            LaunchedEffect(Unit) { if (repere >= 0) { position.scrollToItem(repere); onRepere() } }
+            LazyColumn(Modifier.fillMaxSize(), position, contentPadding = PaddingValues(bottom = 32.dp)) {
                 itemsIndexed(fiches) { i, fiche ->
                     val grande = i % RYTHME == 0
                     val marque = journal?.let { marque(it, rubrique, i) }
-                    if (grande) GrandeCarte(fiche, rubrique, marque) { onFiche(i) } else Ligne(fiche, rubrique, marque) { onFiche(i) }
+                    val lu = journal != null && Article(journal.jour, rubrique, fiche).cle in etat.lus
+                    if (grande) GrandeCarte(fiche, rubrique, marque, lu) { onFiche(i) } else Ligne(fiche, rubrique, marque, lu) { onFiche(i) }
                     if (!grande && (i + 1) % RYTHME != 0 && i < fiches.lastIndex) HorizontalDivider(Modifier.padding(horizontal = MARGE))
                 }
+                item { FinDeListe(rubrique) { onRubrique(rubrique.autre()) } }
             }
         }
+    }
+    HorizontalDivider()
+    // Les marges de l'écran sont déjà posées par `Application`.
+    NavigationBar(containerColor = MaterialTheme.colorScheme.background, windowInsets = WindowInsets(0)) {
+        Destination("France", Icones.Drapeau, !favoris && rubrique == Rubrique.FRANCE) { onRubrique(Rubrique.FRANCE) }
+        Destination("Monde", Icones.Globe, !favoris && rubrique == Rubrique.MONDE) { onRubrique(Rubrique.MONDE) }
+        Destination("Favoris", if (favoris) Icones.EtoilePleine else Icones.EtoileVide, favoris, onFavoris)
     }
 }
 
 @Composable
-private fun GrandeCarte(fiche: Fiche, rubrique: Rubrique, marque: Marque?, onClic: () -> Unit) = Column(
+private fun RowScope.Destination(nom: String, icone: ImageVector, choisie: Boolean, onClic: () -> Unit) =
+    NavigationBarItem(choisie, onClic, { Icon(icone, null) }, label = { Text(nom, maxLines = 1) })
+
+private fun Rubrique.autre() = if (this == Rubrique.FRANCE) Rubrique.MONDE else Rubrique.FRANCE
+
+/** Le journal a une fin : on le dit, et on propose l'autre liste. */
+@Composable
+private fun FinDeListe(rubrique: Rubrique, onAutre: () -> Unit) = Column(
+    Modifier.fillMaxWidth().padding(MARGE, 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    Text("C’est tout pour « ${rubrique.nom} » ce jour-là.", fontSize = 15.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FilledTonalButton(onAutre, Modifier.heightIn(min = 48.dp)) { Text("Voir « ${rubrique.autre().nom} »") }
+}
+
+@Composable
+private fun ArticleSuivant(fiche: Fiche, rubrique: Rubrique, onClic: () -> Unit) = Column(Modifier.padding(top = 28.dp)) {
+    HorizontalDivider()
+    Text(
+        "Article suivant", Modifier.padding(start = MARGE, end = MARGE, top = 20.dp).semantics { heading() },
+        fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+    )
+    Ligne(fiche, rubrique, null, false, onClic = onClic)
+}
+
+/** Un article ouvert se reconnaît à son titre plus pâle et au mot « Lu ». */
+@Composable
+private fun couleurTitre(lu: Boolean) = if (lu) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+
+@Composable
+private fun GrandeCarte(fiche: Fiche, rubrique: Rubrique, marque: Marque?, lu: Boolean, onClic: () -> Unit) = Column(
     Modifier.fillMaxWidth().clickable(onClick = onClic).semantics(mergeDescendants = true) {}.padding(MARGE, 12.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     Box(Modifier.padding(bottom = 4.dp)) {
         Photo(fiche, Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(FORME), 52.dp)
-        if (marque != null) Pastille(marque, Modifier.align(Alignment.TopEnd).padding(12.dp), 17)
+        if (marque != null) Pastille(marque, Modifier.align(Alignment.BottomEnd).padding(12.dp), 17)
     }
-    Repere(fiche, rubrique)
-    Text(fiche.titre, fontSize = 25.sp, lineHeight = 31.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+    Repere(fiche, rubrique, lu)
+    Text(fiche.titre, fontSize = 25.sp, lineHeight = 31.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.Bold, color = couleurTitre(lu))
 }
 
 /** Un article hors de son journal : sa date et sa liste remplacent la pastille. */
 @Composable
-internal fun LigneDatee(article: Article, onClic: () -> Unit) =
-    Ligne(article.fiche, article.rubrique, null, "${dateAnnee(article.jour)} · ${article.rubrique.nom}", onClic)
+internal fun LigneDatee(article: Article, lu: Boolean, onClic: () -> Unit) =
+    Ligne(article.fiche, article.rubrique, null, lu, "${dateAnnee(article.jour)} · ${article.rubrique.nom}", onClic)
 
 @Composable
-private fun Ligne(fiche: Fiche, rubrique: Rubrique, marque: Marque?, date: String? = null, onClic: () -> Unit) = Row(
+private fun Ligne(fiche: Fiche, rubrique: Rubrique, marque: Marque?, lu: Boolean, date: String? = null, onClic: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(onClick = onClic).semantics(mergeDescendants = true) {}.padding(MARGE, 16.dp),
     horizontalArrangement = Arrangement.spacedBy(16.dp),
 ) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (date != null) Text(date, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Repere(fiche, rubrique)
-        Text(fiche.titre, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+        Repere(fiche, rubrique, lu)
+        Text(fiche.titre, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = couleurTitre(lu))
     }
     Box {
         Photo(fiche, Modifier.size(104.dp).clip(FORME_VIGNETTE), 32.dp)
-        if (marque != null) Pastille(marque, Modifier.align(Alignment.TopEnd).padding(6.dp), 13)
+        if (marque != null) Pastille(marque, Modifier.align(Alignment.BottomEnd).padding(6.dp), 13)
     }
 }
 
-private class Marque(val signe: String, val couleur: Color, val description: String)
+class Marque(val signe: String, val couleur: Color, val description: String)
 
 /** « New » en bleu pour un nouveau sujet ; sinon « +2 » en vert, « −1 » en rouge, « = » en gris à la même place que la veille. */
 private fun marque(journal: Journal, rubrique: Rubrique, i: Int): Marque? {
@@ -266,12 +345,16 @@ private fun Pastille(marque: Marque, modifier: Modifier, taille: Int) = Text(
 
 /** Genre et chiffre de Google en France ; pour le monde, où l'événement se passe, puis en dessous les recherches par habitant. */
 @Composable
-private fun Repere(fiche: Fiche, rubrique: Rubrique) {
+private fun Repere(fiche: Fiche, rubrique: Rubrique, lu: Boolean = false) {
     val genre = genre(fiche.categorie)
     val monde = rubrique == Rubrique.MONDE
     val precision = if (monde) fiche.lieux.joinToString(", ", transform = ::nomPays) else fiche.chiffres(rubrique)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (lu) Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icones.Lu, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Lu", Modifier.padding(start = 2.dp), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text(genre.nom, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = genre.couleur)
             if (precision.isNotEmpty()) Text(precision, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -299,17 +382,24 @@ private fun Lecture(taille: Dp) = Canvas(Modifier.size(taille)) {
 
 // --- Fiche ------------------------------------------------------------------
 
+/** `place` : où l'on est dans le journal. `suite` : ce qui suit l'article, sur toute la largeur. */
 @Composable
-fun EcranFiche(fiche: Fiche, rubrique: Rubrique, jour: LocalDate, favori: Boolean = false, onFavori: () -> Unit = {}, onRetour: () -> Unit) =
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
-        Box(Modifier.fillMaxWidth()) {
-            if (fiche.image != null) Photo(fiche, Modifier.fillMaxWidth().aspectRatio(4f / 3f), null)
-            BoutonRond("←", "Retour", Color.White, Modifier, onRetour)
-            BoutonRond(
-                if (favori) "★" else "☆", if (favori) "Retirer des favoris" else "Ajouter aux favoris", if (favori) AMBRE else Color.White,
-                Modifier.align(Alignment.TopEnd), onFavori,
-            )
-        }
+fun EcranFiche(
+    fiche: Fiche, rubrique: Rubrique, jour: LocalDate, place: String = "", marque: Marque? = null,
+    favori: Boolean = false, onFavori: () -> Unit = {}, suite: @Composable () -> Unit = {}, onRetour: () -> Unit,
+) = Column(Modifier.fillMaxSize()) {
+    // Toujours à l'écran, même au milieu de l'article.
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        BoutonIcone(Icones.Retour, "Retour", onRetour)
+        Text(place, Modifier.weight(1f), fontSize = 15.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        BoutonIcone(
+            if (favori) Icones.EtoilePleine else Icones.EtoileVide, if (favori) "Retirer des favoris" else "Ajouter aux favoris", onFavori,
+            if (favori) ambre() else MaterialTheme.colorScheme.primary,
+        )
+    }
+    HorizontalDivider()
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        if (fiche.image != null) Photo(fiche, Modifier.fillMaxWidth().aspectRatio(16f / 10f), null)
         Column(Modifier.padding(horizontal = MARGE), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             if (fiche.image != null) Text(
                 "Photo : ${fiche.image.site}", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -320,17 +410,23 @@ fun EcranFiche(fiche: Fiche, rubrique: Rubrique, jour: LocalDate, favori: Boolea
                     fiche.titre, Modifier.semantics { heading() },
                     fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.6).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
                 )
+                val sources = if (fiche.sources.size == 1) "1 source" else "${fiche.sources.size} sources"
+                Text("${fiche.minutes()} min de lecture · $sources", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (marque != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Pastille(marque, Modifier.clearAndSetSemantics {}, 13)
+                    Text(marque.description.replaceFirstChar(Char::uppercase), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            Text(fiche.enBref, fontSize = 20.sp, lineHeight = 29.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(fiche.enBref, fontSize = 20.sp, lineHeight = 29.sp, fontWeight = FontWeight.Medium)
             Column(Modifier.fillMaxWidth().panneau().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Pourquoi on en parle", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = genre(fiche.categorie).couleur)
                 Text(fiche.pourquoi, fontSize = 17.sp, lineHeight = 25.sp)
             }
-            fiche.courbe(rubrique)?.let { CarteGraphique(it, jour, Modifier.fillMaxWidth().panneau()) }
             fiche.article.forEachIndexed { i, paragraphe ->
                 TexteFiche(paragraphe)
                 if (i == 0 && fiche.video != null) CarteVideo(fiche.video)
             }
+            fiche.courbe(rubrique)?.let { CarteGraphique(it, jour, Modifier.fillMaxWidth().panneau()) }
             Sources(fiche)
             Volet("Recherches et pays") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -348,15 +444,9 @@ fun EcranFiche(fiche: Fiche, rubrique: Rubrique, jour: LocalDate, favori: Boolea
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        suite()
     }
-
-/** Posé sur la photo de la fiche. */
-@Composable
-private fun BoutonRond(signe: String, description: String, couleur: Color, modifier: Modifier, onClic: () -> Unit) = Box(
-    modifier.padding(12.dp).size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
-        .clickable(role = Role.Button, onClick = onClic).semantics { contentDescription = description },
-    contentAlignment = Alignment.Center,
-) { Text(signe, Modifier.clearAndSetSemantics {}, fontSize = 22.sp, color = couleur) }
+}
 
 /** La vignette de la vidéo ; un appui la remplace par le lecteur. Le titre ouvre YouTube. */
 @Composable
@@ -390,7 +480,7 @@ private fun CarteVideo(video: Video) {
 private fun Sources(fiche: Fiche) = Column {
     Text(
         if (fiche.sources.size == 1) "Une seule source" else "Sources", Modifier.padding(top = 8.dp, bottom = 4.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold,
-        color = if (fiche.sources.size == 1) AMBRE else MaterialTheme.colorScheme.primary,
+        color = if (fiche.sources.size == 1) ambre() else MaterialTheme.colorScheme.primary,
     )
     fiche.sources.forEachIndexed { i, source ->
         if (i > 0) HorizontalDivider()
@@ -414,15 +504,20 @@ internal fun ouvrirLien(url: String): () -> Unit {
 // --- Réglages ---------------------------------------------------------------
 
 @Composable
-fun EcranReglages(onLien: (String) -> String?, onRetour: () -> Unit) {
+fun EcranReglages(
+    apparence: Apparence, taille: TailleTexte, onApparence: (Apparence) -> Unit, onTaille: (TailleTexte) -> Unit, onLien: (String) -> String?, onRetour: () -> Unit,
+) {
     var texte by rememberSaveable { mutableStateOf("") }
     var erreur by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BoutonSigne("←", "Retour", onRetour)
+            BoutonIcone(Icones.Retour, "Retour", onRetour)
             Text("Réglages", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Choix("Apparence", Apparence.entries, apparence, Apparence::nom, onApparence)
+            Choix("Taille du texte", TailleTexte.entries, taille, TailleTexte::nom, onTaille)
+            Text("Journaux", Modifier.padding(top = 12.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Collez le lien de lecture du dossier pCloud où le robot dépose les journaux. Il reste sur ce téléphone.")
             OutlinedTextField(
                 texte, { texte = it; erreur = null }, Modifier.fillMaxWidth(), label = { Text("Lien de lecture pCloud") }, singleLine = true,
@@ -430,6 +525,19 @@ fun EcranReglages(onLien: (String) -> String?, onRetour: () -> Unit) {
             )
             Button({ erreur = onLien(texte); if (erreur == null) onRetour() }, enabled = texte.isNotBlank()) { Text("Enregistrer") }
             Credits()
+        }
+    }
+}
+
+/** Le choix s'applique tout de suite : l'écran lui-même sert d'aperçu. */
+@Composable
+private fun <T> Choix(titre: String, valeurs: List<T>, choisie: T, nom: (T) -> String, onChoix: (T) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(titre, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        valeurs.forEachIndexed { i, valeur ->
+            SegmentedButton(valeur == choisie, { onChoix(valeur) }, SegmentedButtonDefaults.itemShape(i, valeurs.size), Modifier.heightIn(min = 48.dp), icon = {}) {
+                Text(nom(valeur), maxLines = 1)
+            }
         }
     }
 }
@@ -462,21 +570,9 @@ private fun Credits() {
 internal fun Modifier.panneau(): Modifier = clip(FORME).background(MaterialTheme.colorScheme.surfaceContainer)
 
 @Composable
-internal fun BoutonSigne(signe: String, description: String, onClic: (() -> Unit)?) = IconButton(
-    { onClic?.invoke() }, Modifier.semantics { contentDescription = description }, enabled = onClic != null,
-) { Text(signe, Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
-
-@Composable
-private fun Onglet(nom: String, choisi: Boolean, onClic: () -> Unit) = Box(
-    Modifier.heightIn(min = 48.dp).selectable(choisi, role = Role.Tab, onClick = onClic),
-    contentAlignment = Alignment.Center,
-) {
-    Text(
-        nom, Modifier.clip(CircleShape).background(if (choisi) MaterialTheme.colorScheme.primary else Color.Transparent).padding(14.dp, 7.dp),
-        fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-        color = if (choisi) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
+internal fun BoutonIcone(icone: ImageVector, description: String, onClic: (() -> Unit)?, couleur: Color = LocalContentColor.current) = IconButton(
+    { onClic?.invoke() }, enabled = onClic != null, colors = IconButtonDefaults.iconButtonColors(contentColor = couleur),
+) { Icon(icone, description) }
 
 /** Menu déroulant, fermé au départ. */
 @Composable
@@ -490,7 +586,7 @@ private fun Volet(titre: String, contenu: @Composable () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(titre, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(if (ouvert) "⌃" else "⌄", Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(if (ouvert) Icones.Replier else Icones.Derouler, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (ouvert) contenu()
     }

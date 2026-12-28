@@ -51,8 +51,8 @@ fun Calendrier(jours: List<String>, choisi: String, onJour: (String) -> Unit, on
                 fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
             )
             val autre = { ecart: Long -> { affiche = mois.plusMonths(ecart).toString() } }
-            BoutonSigne("‹", "Mois précédent", autre(-1).takeIf { jours.any { it.take(7) < affiche } })
-            BoutonSigne("›", "Mois suivant", autre(1).takeIf { jours.any { it.take(7) > affiche } })
+            BoutonIcone(Icones.Precedent, "Mois précédent", autre(-1).takeIf { jours.any { it.take(7) < affiche } })
+            BoutonIcone(Icones.Suivant, "Mois suivant", autre(1).takeIf { jours.any { it.take(7) > affiche } })
         }
         Row(Modifier.clearAndSetSemantics {}) {
             for (lettre in "LMMJVSD") Text(
@@ -74,9 +74,9 @@ fun Calendrier(jours: List<String>, choisi: String, onJour: (String) -> Unit, on
 
 @Composable
 private fun Jour(numero: Int, jour: String, actif: Boolean, choisi: Boolean, modifier: Modifier, onClic: () -> Unit) = Box(
-    modifier.height(44.dp).padding(2.dp).clip(CircleShape).background(if (choisi) MaterialTheme.colorScheme.primary else Color.Transparent)
-        .clickable(enabled = actif, role = Role.Button, onClick = onClic)
-        .semantics { contentDescription = dateLongue(jour); selected = choisi },
+    modifier.height(48.dp).clip(CircleShape).clickable(enabled = actif, role = Role.Button, onClick = onClic)
+        .semantics { contentDescription = dateLongue(jour); selected = choisi }
+        .padding(2.dp).background(if (choisi) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape),
     contentAlignment = Alignment.Center,
 ) {
     Text(

@@ -9,7 +9,10 @@ import kotlinx.serialization.SerializationException
 /** Une fiche sortie de son journal : elle garde son jour et sa liste. */
 @Serializable
 data class Article(val jour: String, val rubrique: Rubrique, val fiche: Fiche) {
-    fun estLeMeme(autre: Article) = jour == autre.jour && fiche.titre == autre.fiche.titre
+    /** Le même article dans « France », dans « Monde », dans les favoris ou dans la recherche a la même clé. */
+    val cle: String get() = "$jour ${fiche.titre}"
+
+    fun estLeMeme(autre: Article) = cle == autre.cle
 }
 
 /** Les articles gardés en entier sur le téléphone : ils restent même si leur journal disparaît. */

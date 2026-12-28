@@ -12,6 +12,7 @@ import fr.sentinelle.donnees.ErreurPcloud
 import fr.sentinelle.donnees.Favoris
 import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Kiosque
+import fr.sentinelle.donnees.Lectures
 import fr.sentinelle.donnees.LienPcloud
 import fr.sentinelle.donnees.lireLien
 import java.io.IOException
@@ -27,9 +28,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Le lien de lecture, saisi une fois et gardé sur le téléphone. */
+/** Les choix faits dans l'application, gardés sur le téléphone. */
 interface Reglages {
+    /** Le lien de lecture, saisi une fois. */
     var lien: String?
+    var apparence: Apparence
+    var taille: TailleTexte
 }
 
 data class Etat(
@@ -45,6 +49,10 @@ data class Etat(
     val alerte: String? = null,
     /** Le dernier ajouté d'abord. */
     val favoris: List<Article> = emptyList(),
+    /** Les clés des articles déjà ouverts. */
+    val lus: Set<String> = emptySet(),
+    val apparence: Apparence = Apparence.SOMBRE,
+    val taille: TailleTexte = TailleTexte.NORMAL,
     /** Ce que la recherche a trouvé, du plus récent au plus ancien ; nul tant qu'elle n'a pas fini. */
     val resultats: List<Article>? = null,
 )
@@ -52,13 +60,14 @@ data class Etat(
 class JournalViewModel(
     private val kiosque: Kiosque,
     private val favoris: Favoris,
+    private val lectures: Lectures,
     private val reglages: Reglages,
     private val exemple: () -> Journal,
     private val ouvrir: (LienPcloud) -> Dossier = { ClientPcloud(it) },
     private val fond: CoroutineDispatcher = Dispatchers.IO,
     private val memoire: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
-    private val _etat = MutableStateFlow(Etat())
+    private val _etat = MutableStateFlow(Etat(apparence = reglages.apparence, taille = reglages.taille))
     val etat: StateFlow<Etat> = _etat.asStateFlow()
 
     /** Le jour choisi ; nul pour suivre le plus récent. */
@@ -81,6 +90,10 @@ class JournalViewModel(
         viewModelScope.launch {
             val gardes = withContext(fond) { runCatching(favoris::lire).getOrDefault(emptyList()) }
             _etat.update { it.copy(favoris = gardes) }
+        }
+        viewModelScope.launch {
+            val lus = withContext(fond) { runCatching(lectures::lire).getOrDefault(emptySet()) }
+            _etat.update { it.copy(lus = it.lus + lus) }
         }
         actualiser()
     }
@@ -109,6 +122,22 @@ class JournalViewModel(
                 _etat.update { it.copy(message = "Le téléphone n’a pas pu enregistrer ce favori.") }
             }
         }
+    }
+
+    fun marquerLu(article: Article) {
+        if (article.cle in _etat.value.lus) return
+        _etat.update { it.copy(lus = it.lus + article.cle) }
+        viewModelScope.launch { withContext(fond) { runCatching { lectures.ajouter(article) } } } // sans place, le repère dure le temps de la séance
+    }
+
+    fun changerApparence(apparence: Apparence) {
+        reglages.apparence = apparence
+        _etat.update { it.copy(apparence = apparence) }
+    }
+
+    fun changerTaille(taille: TailleTexte) {
+        reglages.taille = taille
+        _etat.update { it.copy(taille = taille) }
     }
 
     fun chercher(texte: String) {
