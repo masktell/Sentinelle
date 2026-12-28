@@ -16,6 +16,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil3.SingletonImageLoader
 import fr.sentinelle.donnees.FORMAT
+import fr.sentinelle.donnees.Favoris
 import fr.sentinelle.donnees.Kiosque
 import fr.sentinelle.donnees.Memoire
 import fr.sentinelle.donnees.NouvelleVersion
@@ -48,7 +49,7 @@ class MainActivity : ComponentActivity() {
                         get() = preferences.getString("lien", null)
                         set(valeur) = preferences.edit { putString("lien", valeur) }
                 }
-                JournalViewModel(Kiosque(File(appli.filesDir, "journaux")), reglages, {
+                JournalViewModel(Kiosque(File(appli.filesDir, "journaux")), Favoris(File(appli.filesDir, "favoris.json")), reglages, {
                     FORMAT.decodeFromString(appli.assets.open("exemple.json").bufferedReader().use { it.readText() })
                 }, memoire = createSavedStateHandle())
             }

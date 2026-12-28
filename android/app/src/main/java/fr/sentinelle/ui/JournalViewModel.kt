@@ -3,17 +3,23 @@ package fr.sentinelle.ui
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import fr.sentinelle.donnees.Archives
+import fr.sentinelle.donnees.Article
 import fr.sentinelle.donnees.ClientPcloud
 import fr.sentinelle.donnees.Dossier
 import fr.sentinelle.donnees.ErreurLien
 import fr.sentinelle.donnees.ErreurPcloud
+import fr.sentinelle.donnees.Favoris
 import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Kiosque
 import fr.sentinelle.donnees.LienPcloud
 import fr.sentinelle.donnees.lireLien
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,10 +43,15 @@ data class Etat(
     val message: String? = null,
     /** Ce que le robot signale quand il n'a pas pu préparer un journal. */
     val alerte: String? = null,
+    /** Le dernier ajouté d'abord. */
+    val favoris: List<Article> = emptyList(),
+    /** Ce que la recherche a trouvé, du plus récent au plus ancien ; nul tant qu'elle n'a pas fini. */
+    val resultats: List<Article>? = null,
 )
 
 class JournalViewModel(
     private val kiosque: Kiosque,
+    private val favoris: Favoris,
     private val reglages: Reglages,
     private val exemple: () -> Journal,
     private val ouvrir: (LienPcloud) -> Dossier = { ClientPcloud(it) },
@@ -60,8 +71,17 @@ class JournalViewModel(
         get() = memoire["lecture"]
         set(valeur) { memoire["lecture"] = valeur }
 
+    /** L'historique, lu à la première recherche. */
+    private var archives: Deferred<Archives>? = null
+    private var recherche: Job? = null
+    private var demande = ""
+
     init {
         viewModelScope.launch { relire() }
+        viewModelScope.launch {
+            val gardes = withContext(fond) { runCatching(favoris::lire).getOrDefault(emptyList()) }
+            _etat.update { it.copy(favoris = gardes) }
+        }
         actualiser()
     }
 
@@ -77,6 +97,37 @@ class JournalViewModel(
     fun finirFiche() {
         enLecture = null
         viewModelScope.launch { relire() }
+    }
+
+    /** Ajoute l'article aux favoris, ou l'en retire. */
+    fun basculerFavori(article: Article) {
+        viewModelScope.launch {
+            try {
+                val gardes = withContext(fond) { favoris.basculer(article) }
+                _etat.update { it.copy(favoris = gardes) }
+            } catch (_: IOException) {
+                _etat.update { it.copy(message = "Le téléphone n’a pas pu enregistrer ce favori.") }
+            }
+        }
+    }
+
+    fun chercher(texte: String) {
+        recherche?.cancel()
+        demande = texte
+        if (texte.isBlank()) return _etat.update { it.copy(resultats = null) }
+        val lecture = archives ?: viewModelScope.async(fond) {
+            Archives(if (reglages.lien == null) sequenceOf(exemple()) else kiosque.jours().asSequence().mapNotNull(kiosque::ouvrir))
+        }.also { archives = it }
+        recherche = viewModelScope.launch {
+            val trouves = withContext(fond) { lecture.await().chercher(texte) }
+            _etat.update { it.copy(resultats = trouves) }
+        }
+    }
+
+    /** Rend la mémoire prise par l'historique. */
+    fun finirRecherche() {
+        chercher("")
+        archives = null
     }
 
     fun actualiser() {
@@ -96,6 +147,8 @@ class JournalViewModel(
             }
             relire()
             _etat.update { it.copy(chargement = false, message = message) }
+            archives = null
+            if (demande.isNotBlank()) chercher(demande)
         }
     }
 

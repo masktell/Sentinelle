@@ -7,10 +7,12 @@ Un robot relève les recherches Google les plus fréquentes de la veille, lit la
 ## Dans l'application
 
 - **France** : les 10 sujets les plus cherchés en France.
-- **Monde** : les 10 sujets les plus cherchés par habitant hors de France, tous pays additionnés, sans ceux de la liste France. Un petit pays y pèse autant qu'un grand. Chaque carte indique où l'événement se passe et le total des recherches faites à l'étranger.
+- **Monde** : les 10 sujets les plus cherchés par habitant hors de France, tous pays additionnés, sans ceux de la liste France. Un petit pays y pèse autant qu'un grand. Chaque carte indique où l'événement se passe et le nombre de recherches par million d'habitants, du plus grand au plus petit.
 - **Évolution** : un nouvel article porte une pastille « New » bleue ; un article déjà présent la veille, une pastille avec les places gagnées (+2, en vert) ou perdues (−1, en rouge). France et Monde sont comptés à part.
 - **Une fiche** : une photo, le fait en bref, pourquoi on en parle, un article de deux minutes, parfois une vidéo d'une minute au plus à regarder sur place, et les sources à ouvrir.
 - **Un événement = une fiche** : un match cherché sous vingt noms et en dix langues n'apparaît qu'une fois.
+- **Recherche** : la loupe cherche dans tous les journaux reçus, dans les titres, les textes, les mots tapés et les pays.
+- **Favoris** : l'étoile d'un article le garde en entier sur le téléphone ; l'onglet « Favoris » les réunit.
 - **Calendrier** : toucher la date pour ouvrir n'importe quel journal passé.
 - **Alerte** : un message prévient quand le robot n'a pas pu préparer un journal, par exemple quand le crédit Claude est épuisé.
 - Les journaux déjà reçus se lisent sans réseau. Une photo demande Internet la première fois qu'elle s'affiche.

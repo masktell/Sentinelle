@@ -528,6 +528,8 @@ def test_les_recherches_faites_en_france_ne_comptent_pas_dans_le_monde():
     dernier = contenu["fiches"][contenu["monde"][1]]
     assert (dernier["volume_monde"], dernier["pays"]) == (10, ["FI"])
     assert contenu["fiches"][contenu["france"][0]]["pays"] == ["FR"]
+    # Le journal donne le chiffre du classement : 5 000 recherches pour 11,919 millions de Belges, 10 pour 5,644 millions de Finlandais.
+    assert [contenu["fiches"][i]["ratio_monde"] for i in contenu["monde"]] == [419.5, 1.8]
 
 
 def test_un_sujet_hors_du_top_10_francais_reste_dans_le_monde():

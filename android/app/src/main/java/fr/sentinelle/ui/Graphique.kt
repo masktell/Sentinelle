@@ -1,6 +1,7 @@
 package fr.sentinelle.ui
 
 import android.annotation.SuppressLint
+import android.graphics.Color
 import android.view.ViewGroup
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -33,8 +34,26 @@ import fr.sentinelle.donnees.nomPays
 import java.time.LocalDate
 
 /** Hauteur du graphique de Google, logo compris. */
-private val HAUTEUR = 366.dp
+private val HAUTEUR = 318.dp
 private const val PAUSE = 1_500L // millisecondes
+
+/** Les couleurs de l'application sur la page de Google. Si Google change sa page, le graphique reprend simplement son aspect d'origine. */
+private const val STYLE = """
+html, body { background: #1B1B1F !important; }
+.trends-wrapper, .embed-container, .embed-content, .embed-footer, .fe-line-chart-content-container, .fe-line-chart-legend, .fe-line-chart-legend-item,
+.line-chart-body-wrapper, .line-chart, .chart-cover { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+.embed-header { min-height: 24px !important; padding: 0 16px !important; background: transparent !important; }
+.embed-header:after, .embed-title { display: none !important; }
+.embed-subtitle { margin: 0 !important; line-height: 20px !important; color: #A2A2AB !important; }
+.fe-line-chart-legend-text { color: #E4E4E8 !important; }
+.embed-logo img { box-sizing: content-box; padding: 5px 12px; border-radius: 14px; background: #F2F2F4; }
+svg path[fill="none"] { stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 3px 6px rgba(91, 157, 245, .45)); }
+svg rect[fill="#e0e0e0"], svg rect[fill="#9e9e9e"] { fill: #2A2A30; }
+svg text[fill="#9e9e9e"], svg text[fill="#bdbdbd"] { fill: #A2A2AB; }
+.fe-line-chart-tooltip { background: #303036 !important; border: 0 !important; border-radius: 10px !important; color: #E4E4E8 !important; }
+.fe-line-chart-tooltip * { color: #E4E4E8 !important; }
+"""
+private const val HABILLER = "(() => { const s = new CSSStyleSheet(); s.replaceSync(`$STYLE`); document.adoptedStyleSheets = [s]; })()"
 
 /** L'intérêt pour les mots tapés, avec le graphique officiel de Google Trends. */
 @Composable
@@ -65,6 +84,8 @@ private fun Graphique(adresse: String, modifier: Modifier, enPanne: () -> Unit) 
         WebView(contexte).apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             isVerticalScrollBarEnabled = false
+            setBackgroundColor(Color.TRANSPARENT)
+            alpha = 0f // caché le temps d'être habillé, sinon la page blanche éblouit
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
@@ -80,6 +101,7 @@ private fun Graphique(adresse: String, modifier: Modifier, enPanne: () -> Unit) 
 /** Google refuse parfois la toute première visite, le temps de poser son cookie : un seul nouvel essai, puis on renonce. */
 class ClientGraphique(private val enPanne: () -> Unit) : WebViewClient() {
     private var reessaye = false
+    private var refuse = false
 
     /** Le graphique ne devient jamais un navigateur. */
     override fun shouldOverrideUrlLoading(vue: WebView, demande: WebResourceRequest) = demande.isForMainFrame
@@ -88,7 +110,12 @@ class ClientGraphique(private val enPanne: () -> Unit) : WebViewClient() {
         if (!demande.isForMainFrame) return
         if (reessaye) return enPanne()
         reessaye = true
-        vue.postDelayed({ vue.loadUrl(demande.url.toString()) }, PAUSE)
+        refuse = true
+        vue.postDelayed({ refuse = false; vue.loadUrl(demande.url.toString()) }, PAUSE)
+    }
+
+    override fun onPageFinished(vue: WebView, adresse: String) {
+        if (!refuse) vue.evaluateJavascript(HABILLER) { vue.alpha = 1f }
     }
 
     override fun onReceivedError(vue: WebView, demande: WebResourceRequest, erreur: WebResourceError) {

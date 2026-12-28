@@ -41,6 +41,7 @@ import coil3.request.SuccessResult
 import fr.sentinelle.donnees.Courbe
 import fr.sentinelle.donnees.Dossier
 import fr.sentinelle.donnees.FORMAT
+import fr.sentinelle.donnees.Favoris
 import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Kiosque
 import fr.sentinelle.donnees.LIEN_APK
@@ -90,7 +91,7 @@ class EcransTest {
     private val reglages = object : Reglages { override var lien: String? = null }
 
     private fun ouvrir(dossier: Dossier = FauxDossier(emptyMap()), nouvelleVersion: String? = null) {
-        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), reglages, { exemple }, { dossier }, Dispatchers.Unconfined)
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), reglages, { exemple }, { dossier }, Dispatchers.Unconfined)
         ecran.setContent { ThemeSentinelle { Application(modele, nouvelleVersion) } }
     }
 
@@ -183,21 +184,89 @@ class EcransTest {
     }
 
     @Test
-    fun `une fiche du monde dit ou elle se passe, et en dessous le chiffre de chaque moteur`() {
-        val fiche = exemple.fiches.first().copy(image = null, lieux = listOf("RU", "UA"), pays = List(59) { "BR" }, volumeMonde = 232_600)
+    fun `une fiche du monde dit ou elle se passe, et en dessous les recherches par habitant`() {
+        val fiche = exemple.fiches.first().copy(image = null, lieux = listOf("RU", "UA"), pays = List(59) { "BR" }, volumeMonde = 232_600, ratioMonde = 12_480.4)
         var montree by mutableStateOf(fiche)
         ecran.setContent { ThemeSentinelle { EcranFiche(montree, Rubrique.MONDE, LocalDate.of(2026, 12, 26)) {} } }
         ecran.onNodeWithText("Russie, Ukraine").assertIsDisplayed()
-        ecran.onNodeWithText("Google : 232\u202F600+").assertIsDisplayed()
-        montree = fiche.copy(scoreBaidu = 7_800_000)
-        ecran.onNodeWithText("Google : 232\u202F600+ · Baidu : 7\u202F800\u202F000").assertIsDisplayed()
-        assertEquals("Google : 50+", fiche.copy(volumeFrance = 50, scoreBaidu = 9).chiffres(Rubrique.FRANCE))
-        montree = fiche.copy(lieux = listOf("CN"), pays = listOf("CN"), volumeMonde = 0)
-        ecran.onNodeWithText("Chine").assertIsDisplayed()
+        ecran.onNodeWithText("12\u202F480 recherches / million d’hab.").assertIsDisplayed()
         ecran.onNodeWithText("Google :", substring = true).assertDoesNotExist()
-        ecran.onNodeWithText("Baidu : en tête des sujets").assertIsDisplayed()
-        montree = montree.copy(scoreBaidu = 7_800_000)
-        ecran.onNodeWithText("Baidu : 7\u202F800\u202F000").assertIsDisplayed()
+        montree = fiche.copy(ratioMonde = 1.77)
+        ecran.onNodeWithText("1,8 recherches / million d’hab.").assertIsDisplayed()
+        montree = fiche.copy(ratioMonde = 0.0) // ancien journal
+        ecran.onNodeWithText("recherches / million", substring = true).assertDoesNotExist()
+        assertEquals("Google : 232\u202F600+", fiche.chiffres(Rubrique.MONDE))
+        assertEquals("Google : 232\u202F600+ · Baidu : 7\u202F800\u202F000", fiche.copy(scoreBaidu = 7_800_000).chiffres(Rubrique.MONDE))
+        assertEquals("Google : 50+", fiche.copy(volumeFrance = 50, scoreBaidu = 9).chiffres(Rubrique.FRANCE))
+        val chine = fiche.copy(lieux = listOf("CN"), pays = listOf("CN"), volumeMonde = 0)
+        assertEquals("Baidu : en tête des sujets", chine.chiffres(Rubrique.MONDE))
+        assertEquals("Baidu : 7\u202F800\u202F000", chine.copy(scoreBaidu = 7_800_000).chiffres(Rubrique.MONDE))
+        montree = fiche
+        ecran.onNodeWithText("Recherches et pays").performScrollTo().performClick()
+        ecran.onNodeWithText("Tous pays confondus · Google : 232\u202F600+").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `un article mis en favori se retrouve dans l'onglet, meme sans son journal`() {
+        reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
+        var source = dossier("2026-12-23")
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
+        ecran.setContent { ThemeSentinelle { Application(modele) } }
+        ecran.onNodeWithText("Favoris").performClick()
+        ecran.onNodeWithText("Touchez l’étoile", substring = true).assertIsDisplayed()
+        ecran.onNodeWithText("France").performClick()
+        ecran.onNodeWithText("Journal du 2026-12-23").performClick()
+        ecran.onNodeWithContentDescription("Ajouter aux favoris").performClick()
+        ecran.onNodeWithContentDescription("Retirer des favoris").assertExists()
+        ecran.onNodeWithContentDescription("Retour").performClick()
+        source = dossier("2026-12-24")
+        ecran.runOnIdle { modele.actualiser() }
+        ecran.onNodeWithText("Journal du 2026-12-23").assertDoesNotExist()
+        ecran.onNodeWithText("Favoris").performClick()
+        ecran.onNodeWithText("23 décembre 2026 · France").assertExists()
+        ecran.onNodeWithText("Journal du 2026-12-23").performClick()
+        ecran.onNodeWithContentDescription("Retirer des favoris").performClick()
+        ecran.onNodeWithContentDescription("Ajouter aux favoris").assertExists()
+        ecran.onNodeWithContentDescription("Retour").performClick()
+        ecran.onNodeWithText("Touchez l’étoile", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `la recherche ouvre un article d'un ancien journal`() {
+        reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
+        ouvrir(dossier("2026-12-23", "2026-12-24", "2027-02-02"))
+        ecran.onNodeWithContentDescription("Rechercher").performClick()
+        ecran.onNode(hasSetTextAction()).performTextInput("journal 2026-12")
+        ecran.onNodeWithText("2 articles").assertIsDisplayed()
+        ecran.onNodeWithText("Journal du 2027-02-02").assertDoesNotExist()
+        ecran.onNodeWithText("Journal du 2026-12-23").performClick()
+        ecran.onNodeWithText("Pourquoi on en parle").assertExists()
+        ecran.onNodeWithContentDescription("Retour").performClick()
+        ecran.onNodeWithText("2 articles").assertIsDisplayed()
+        ecran.onNodeWithContentDescription("Effacer").performClick()
+        ecran.onNode(hasSetTextAction()).performTextInput("introuvable")
+        ecran.onNodeWithText("Aucun article trouvé.").assertIsDisplayed()
+        ecran.onNodeWithContentDescription("Retour").performClick()
+        ecran.onNodeWithText("Journal du 2027-02-02").assertIsDisplayed()
+    }
+
+    @Test
+    fun `la recherche et les favoris se lisent d'un coup d'oeil`() {
+        ouvrir()
+        for (i in 0..2) {
+            val titre = exemple.liste(Rubrique.FRANCE)[i].titre
+            ecran.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(titre))
+            ecran.onNodeWithText(titre).performClick()
+            ecran.onNodeWithContentDescription("Ajouter aux favoris").performClick()
+            if (i == 0) capturer("11-etoile")
+            ecran.onNodeWithContentDescription("Retour").performClick()
+        }
+        ecran.onNodeWithText("Favoris").performClick()
+        capturer("12-favoris")
+        ecran.onNodeWithContentDescription("Rechercher").performClick()
+        ecran.onNode(hasSetTextAction()).performTextInput("etats-unis")
+        capturer("13-recherche")
+        ecran.onNodeWithText("Aucun article trouvé.").assertDoesNotExist()
     }
 
     @Test
@@ -329,7 +398,7 @@ class EcransTest {
         val jours = """"version":1,"jours":[{"jour":"2026-12-23","fichier":"$nom"}]"""
         val echec = mapOf("index-20261226T020000Z.json" to """{$jours,"alerte":{"raison":"credit","jours":["2026-12-25","2026-12-24"]}}""", nom to journal("2026-12-23", "Ancien"))
         var source = FauxDossier(echec)
-        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
         ecran.setContent { ThemeSentinelle { Application(modele) } }
         val alerte = "Crédit Claude épuisé : rechargez-le. Les 2 journaux manquants seront préparés aux prochains passages du robot."
         ecran.onNodeWithText(alerte).assertIsDisplayed()
@@ -343,7 +412,7 @@ class EcransTest {
     private fun alerteAffichee(raison: String, texte: String) {
         reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
         val source = FauxDossier(mapOf("index-20261226T020000Z.json" to """{"version":1,"jours":[],"alerte":{"raison":"$raison","jours":["2026-12-25"]}}"""))
-        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
         ecran.setContent { ThemeSentinelle { Application(modele) } }
         ecran.onNodeWithText(texte).assertIsDisplayed()
     }
@@ -371,7 +440,7 @@ class EcransTest {
     fun `un journal qui arrive ne remplace pas la fiche en cours de lecture`() {
         reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
         var source = dossier("2026-12-23")
-        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
+        val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
         ecran.setContent { ThemeSentinelle { Application(modele) } }
         ecran.onNodeWithText("Journal du 2026-12-23").performClick()
         source = dossier("2026-12-23", "2026-12-24")

@@ -4,6 +4,7 @@ import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -59,6 +60,9 @@ data class Journal(
     fun liste(rubrique: Rubrique): List<Fiche> =
         (if (rubrique == Rubrique.FRANCE) france else monde).mapNotNull(fiches::getOrNull)
 
+    /** Chaque sujet une seule fois, France d'abord. */
+    fun articles(): List<Article> = Rubrique.entries.flatMap { r -> liste(r).map { Article(jour, r, it) } }.distinctBy { it.fiche }
+
     /** Places gagnées (+) ou perdues (−) depuis la veille par le sujet de rang `i` ; nul s'il n'était pas dans cette liste. */
     fun evolution(rubrique: Rubrique, i: Int): Int? =
         (if (rubrique == Rubrique.FRANCE) veille?.france else veille?.monde)?.getOrNull(i)?.let { hier -> hier - (i + 1) }
@@ -90,6 +94,8 @@ data class Fiche(
     @SerialName("volume_monde") val volumeMonde: Int = 0,
     /** Donné par Baidu pour la Chine : ce n'est pas un nombre de recherches. */
     @SerialName("score_baidu") val scoreBaidu: Int = 0,
+    /** Recherches par million d'habitants, additionnées sur tous les pays étrangers : l'ordre de « Monde ». Absent des anciens journaux. */
+    @SerialName("ratio_monde") val ratioMonde: Double = 0.0,
     @SerialName("courbe_france") val courbeFrance: Courbe? = null,
     @SerialName("courbe_monde") val courbeMonde: Courbe? = null,
 ) {
@@ -109,6 +115,13 @@ data class Fiche(
             else -> null
         }
         return listOfNotNull(google(volumeMonde).takeIf { volumeMonde > 0 }, baidu).joinToString(" · ")
+    }
+
+    /** « 12 480 recherches / million d’hab. » ; vide si le journal ne le donne pas. */
+    fun ratio(): String {
+        if (ratioMonde <= 0) return ""
+        val nombre = if (ratioMonde < 10) "%.1f".format(Locale.FRENCH, ratioMonde) else milliers(ratioMonde.roundToInt())
+        return "$nombre recherches / million d’hab."
     }
 
     private fun google(nombre: Int) = "Google : ${volume(nombre)}"
@@ -163,6 +176,11 @@ enum class Rubrique(val nom: String) { FRANCE("France"), MONDE("Monde") }
 /** « Mercredi 23 décembre » ; le texte d'origine s'il est illisible. */
 fun dateLongue(jour: String): String = runCatching {
     LocalDate.parse(jour).format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)).replaceFirstChar { it.titlecase(Locale.FRENCH) }
+}.getOrDefault(jour)
+
+/** « 23 décembre 2026 » ; le texte d'origine s'il est illisible. */
+fun dateAnnee(jour: String): String = runCatching {
+    LocalDate.parse(jour).format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.FRENCH))
 }.getOrDefault(jour)
 
 fun nomPays(code: String): String = Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.FRENCH)

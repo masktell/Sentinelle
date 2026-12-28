@@ -235,6 +235,7 @@ def fichier_jour(edition: Edition, jour: date, pays_lus: int, maintenant: dateti
             "volume_france": e.france,
             "volume_monde": total(volumes),
             "score_baidu": e.volumes.get(CHINE, 0),
+            "ratio_monde": round(e.par_habitant, 1),
             "courbe_france": _courbe(e, [FRANCE]),
             "courbe_monde": _courbe(e, e.foyers),
             "pays": sorted(volumes, key=lambda p: (-volumes[p], p)),
