@@ -139,9 +139,10 @@ nom), pays cité en passant, bilans de l'année, articles sur le passé.
 Pour chaque actualité :
 - pays : le code donné ;
 - nom : le fait, court et précis, en français ;
-- pays_du_fait : le code à deux lettres du pays où le fait a lieu. Le voyage ou la décision d'un dirigeant compte pour son pays ;
+- pays_du_fait : le code à deux lettres du pays où le fait a lieu. Le voyage ou la décision d'un dirigeant compte pour son pays ; un fait à une frontière compte pour le pays le plus concerné ;
 - reaction : vrai si le fait est seulement une réponse à un événement d'un autre pays : prise de position, vote, condamnation, \
-offre de médiation, évacuation, vols suspendus, précautions. Sans cet événement, il n'existerait pas ;
+offre de médiation, évacuation, vols suspendus, précautions. Faux pour ce qui se passe sur place, même si un autre pays y est \
+mêlé : violences, combats, frontière franchie ou fermée, rupture entre deux pays, exilé qui tente de rentrer ;
 - importance : de 1 à 5, pour un lecteur français curieux du monde. 5 : guerre, catastrophe meurtrière, chute d'un pouvoir. \
 4 : élection nationale, attentat, crise grave. 3 : fait marquant ou étonnant, qui change la vie du pays ou qu'on raconterait à un ami. \
 2 : politique ordinaire, fait divers local, sport courant. 1 : anecdote sans portée ;
@@ -170,7 +171,8 @@ def reperer(ia: Ia, titres: dict[str, list[str]], rangs: Sequence[Rang], jour: d
     indices = {r.pays: r.indice for r in rangs}
     evenements, gardes = [], dict.fromkeys(pays, 0)
     for f in sorted(faits, key=lambda f: -f["importance"]):
-        ailleurs = f["reaction"] or f["pays_du_fait"].strip().upper() != f["pays"]
+        # Un fait grave qui a lieu sur place n'est jamais une simple réaction.
+        ailleurs = f["pays_du_fait"].strip().upper() != f["pays"] or f["reaction"] and f["importance"] < 4
         journal.info("%s %d %s%s", f["pays"], f["importance"], f["nom"], f" (dû à un autre pays : {f['pays_du_fait']})" if ailleurs else "")
         if ailleurs or f["importance"] < 3 or not f["nom"].strip() or gardes[f["pays"]] == FAITS:
             continue

@@ -19,6 +19,7 @@ MOTS_FRANCAIS = frozenset("le les des du une et est au aux dans pour par qui sur
 PART_FRANCAISE = 0.06
 MOTS_MINIMUM = 20  # un texte plus court ne permet pas de juger
 LIEES_LUES = 20  # recherches liées montrées à l'IA
+JOURS = "lundi mardi mercredi jeudi vendredi samedi dimanche".split()
 MOIS = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
 
 journal = logging.getLogger(__name__)
@@ -92,7 +93,7 @@ def code_pays(code: str) -> str:
 
 
 def en_toutes_lettres(jour: date) -> str:
-    return f"{jour.day} {MOIS[jour.month - 1]} {jour.year}"
+    return f"{JOURS[jour.weekday()]} {jour.day} {MOIS[jour.month - 1]} {jour.year}"
 
 
 # --- Regroupement -----------------------------------------------------------
@@ -256,7 +257,8 @@ def ecrire(ia: Ia, evenement: Evenement, articles: list[Article], jour: date, vi
         fiche = ia.demander(systeme, rappel, SCHEMA_FICHE)
         if defauts := controler(fiche, len(articles)):
             raise ErreurIA(" ; ".join(defauts))
-    return fiche
+    # Seul l'article affiche les passages importants.
+    return fiche | {champ: fiche[champ].replace("**", "") for champ in ("titre", "en_bref", "pourquoi")}
 
 
 _PHOTO = """Tu choisis la photo d'un article de presse. Pour chaque image numérotée : `montre`, ce qu'on y voit, en moins de dix mots ; \

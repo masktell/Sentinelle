@@ -580,7 +580,7 @@ def fait(code, nom, importance=3, ou=None, reaction=False):
 
 RANGS = [rang("CU", 6.0), rang("PA", 3.0), rang("UY", 2.0)]
 FAITS = [
-    fait("PA", "évacuation", 5, "CU"), fait("PA", "médiation", 4, reaction=True), fait("UY", "boissons", 2), fait("UY", "crue"), fait("CU", "exil"),
+    fait("PA", "évacuation", 5, "CU"), fait("PA", "médiation", 3, reaction=True), fait("UY", "boissons", 2), fait("UY", "crue"), fait("CU", "exil"),
     fait("CU", "frappes", 5), fait("ZZ", "inconnu", 5),
 ]
 
@@ -589,6 +589,20 @@ def test_seuls_les_faits_marquants_du_pays_lui_meme_sont_gardes():
     evenements = actualites.reperer(FausseIa(faits=FAITS), {r.pays: ["t"] for r in RANGS}, RANGS, JOUR)
     assert [(e.pays, e.nom, e.indice) for e in evenements] == [("CU", "frappes", 6.0), ("CU", "exil", 6.0), ("UY", "crue", 2.0)]
     assert evenements[2].requetes == [("crue", "fr"), ("x", "en")] and all(e.monde for e in evenements)
+
+
+def test_le_gras_ne_sort_pas_de_l_article():
+    ecrite = fiche("La **crue**", en_bref="Le **fleuve** monte.", article=["**a**", "b", "c"])
+    lue = redaction.ecrire(
+        FausseIa(fiches={"crue": ecrite}), redaction.Evenement("crue", {}, [], pays="UY", monde=True),
+        FaussePresse().lire([("x", "fr")], MAINTENANT), JOUR,
+    )
+    assert (lue["titre"], lue["en_bref"], lue["article"][0]) == ("La crue", "Le fleuve monte.", "**a**")
+
+
+def test_un_fait_grave_sur_place_n_est_pas_une_simple_reaction():
+    [e] = actualites.reperer(FausseIa(faits=[fait("UY", "violences", 4, reaction=True)]), {"UY": ["t"]}, RANGS, JOUR)
+    assert e.nom == "violences"
 
 
 def test_une_ia_en_panne_laisse_le_journal_sans_ces_actualites():
@@ -630,7 +644,7 @@ def test_la_consigne_du_monde_ne_parle_pas_de_recherches():
     lus = FaussePresse().lire([("x", "fr")], MAINTENANT)
     redaction.ecrire(Note(), redaction.Evenement("crue", {}, [], pays="UY", monde=True), lus, JOUR)
     redaction.ecrire(Note(), redaction.Evenement("crue", {"FR": 5}, ["crue"]), lus, JOUR)
-    assert "Google" not in consignes[0] and "23 décembre 2026" in consignes[0] and "cherché ce sujet sur Google" in consignes[1]
+    assert "Google" not in consignes[0] and "mercredi 23 décembre 2026" in consignes[0] and "cherché ce sujet sur Google" in consignes[1]
 
 
 # --- Comparaison avec la veille ---
