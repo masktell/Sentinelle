@@ -6,6 +6,7 @@
 - `android/` : l'application, en Kotlin et Compose ;
 - `donnees/etat.json` : les dépenses du mois et la liste des journaux déposés ;
 - `donnees/attente/` : les recherches des jours dont le journal reste à faire ;
+- `donnees/pays/` : pour chacun des 56 derniers jours, les lectures Wikipédia et les articles de presse de chaque pays ;
 - `donnees/classements/` : les classements des 7 derniers jours, pour la comparaison avec la veille ;
 - `outils/images-terre.py` : fabrique les images du globe et de la carte ;
 - `outils/compiler.sh` : teste et compile l'application ;
@@ -16,16 +17,14 @@ Le dépôt ne contient ni clé, ni lien pCloud.
 ## Le trajet d'un journal
 
 ```
-Google Trends (page publique de chaque pays, tendances nées la veille)
-   |  tendances.py : une page toutes les 4 secondes, volumes de recherche
-   |  attente.py : recherches gardées jusqu'au dépôt du journal
-   v
-Regroupement par événement (redaction.py, Claude)
-   |  toutes langues réunies, volumes additionnés, recherches pratiques écartées
-   v
-Actualité des 73 pays sans statistiques (actualites.py) : titres de Bing Actualités, liste faite par Claude
-   |  chaque actualité reçoit les recherches qu'elle a provoquées dans les 125 autres pays
-   v
+FRANCE                                          MONDE
+Google Trends, page de la France                Wikipédia et presse mondiale (pays.py)
+   |  tendances.py, attente.py                     |  195 pays classés, du plus anormal au plus ordinaire
+   v                                               v
+Regroupement par événement                      Titres de presse des 30 premiers (actualites.py)
+   |  redaction.py, Claude                         |  Claude y repère ce qui se passe dans chaque pays
+   +-----------------------+-----------------------+
+                           v
 Presse (articles.py) : Bing Actualités donne les liens, le robot lit les articles
    |  5 articles au plus, de sites différents
    v
@@ -39,38 +38,40 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 ## Les règles
 
-**Classement.** France : volume de recherches en France. Monde, en quatre étapes, sans les recherches faites en France :
+**France.** Les 10 sujets les plus cherchés en France, selon Google Trends.
 
-1. Pour chaque pays étranger, le robot prend les 10 recherches les plus fréquentes et calcule `recherches ÷ (habitants × part d'internautes × part de Google)`. Un petit pays, un pays où peu de gens ont Internet ou un pays où Google est peu utilisé (27 % en Russie, 48 % en Corée du Sud) pèse ainsi autant qu'un autre. Les 30 sujets les plus cherchés, tous pays additionnés, sont retenus.
-2. Pour chacun, il additionne les recherches de tous les pays, sauf la France et celui où l'événement se passe. Sans pays connu, il retire celui qui l'a le plus cherché.
-3. Il ajoute l'actualité des pays sans statistiques, mesurée de la même façon.
-4. Les 10 premiers sont gardés, sans les événements de la liste France. À égalité, le chiffre de l'étape 1 départage.
+**Monde.** Les 195 pays (membres de l'ONU, Vatican et Palestine) ont la même chance d'apparaître : chacun n'est comparé qu'à lui-même. Pour chaque pays, `pays.py` mesure la veille, en heure universelle :
 
-L'IA donne le pays de l'événement en regroupant les recherches ; une fois la fiche écrite, le premier de ses `lieux` le remplace. `population.py` contient les habitants (Banque mondiale), la part d'internautes (Union internationale des télécommunications, indicateur `IT.NET.USER.ZS` de la Banque mondiale ; Taïwan : TWNIC) et la part de chaque moteur ([StatCounter Global Stats](https://gs.statcounter.com/search-engine-market-share), licence CC BY-SA 3.0, moyenne de 12 mois).
+- les lectures de sa page Wikipédia, en neuf langues (anglais, français, espagnol, allemand, russe, arabe, portugais, japonais, italien). Les fichiers publics de Wikimedia donnent les lectures heure par heure ; à 3 h, les deux dernières heures manquent encore ;
+- le nombre d'articles de presse qui y situent un fait, selon [GDELT](https://www.gdeltproject.org), qui publie un relevé tous les quarts d'heure.
 
-**Pays sans statistiques.** Google Trends donne des recherches pour 125 pays et territoires (`PAYS`), dont la Russie. Pour les 73 autres, dont la Chine et la Corée du Nord, `actualites.py` lit sur Bing Actualités les titres parus la veille, 150 par pays au plus. Il cherche le nom du pays en français, en anglais et dans sa langue, puis interroge les journaux de `JOURNAUX` (`absents.py`) : 205 journaux de 65 pays, rangés en deux groupes, publics ou proches du pouvoir d'un côté, privés, d'opposition ou en exil de l'autre. Les titres sont pris à tour de rôle dans chaque groupe et dans la recherche par nom : aucun bord ne prend toute la place. Dans 17 pays, Bing connaît des journaux des deux groupes. L'IA tire de ces titres la liste des actualités que des gens d'autres pays ont pu chercher, y compris celles d'un seul bord, avec les mots que des gens ont pu taper, du nom précis au thème vague. Le robot cherche ces mots dans les recherches en hausse des 125 pays, puis l'IA garde celles que l'actualité a provoquées ; une recherche ne compte que pour une seule actualité. Une actualité dont les recherches sont déjà dans un événement du jour le rejoint. Une actualité sans aucune recherche ailleurs n'entre pas dans le classement.
+Chaque mesure est comparée aux 42 jours d'avant : écart à la médiane, en échelle logarithmique, divisé par la dispersion habituelle du pays. La variation commune à tous les pays (Noël, week-end, heures manquantes) est d'abord retirée, langue par langue. L'indice est la moyenne des deux écarts, chacun limité entre −3 et 8. `pays.json` donne le titre de la page de chaque pays et son code chez GDELT.
+
+`actualites.py` réunit ensuite les titres du jour des 30 premiers pays, France exceptée : Bing Actualités, en français et en anglais, et les adresses des articles relevés par GDELT, qui contiennent souvent le titre. L'IA en tire une à trois actualités par pays, notées de 1 à 5. Le robot garde celles qui valent au moins 3 et se passent dans le pays. Une simple réaction à l'événement d'un autre pays (évacuation, condamnation, offre de médiation) n'est pas retenue : une attaque contre Cuba fait monter tous ses voisins, mais c'est l'actualité de Cuba.
+
+La liste suit le classement des pays, un sujet par pays, jusqu'à 10. Si l'actualité d'un pays n'a pas d'article lisible, se révèle située ailleurs ou figure déjà dans la liste France, la suivante du même pays prend sa place, puis le pays suivant. L'indice dit à quel point une journée est inhabituelle, pas à quel point elle est grave.
 
 **Comparaison avec la veille.** Une fois les fiches écrites, l'IA rapproche les titres du jour de ceux de la veille, chaque liste à part. Le journal reçoit `veille` : la place de chaque sujet la veille dans la même liste, ou `null`. L'application en tire la pastille au coin des articles : « New » en bleu pour un sujet absent de cette liste la veille, places gagnées en vert, perdues en rouge, « = » en gris. Sans classement de la veille, ou si la comparaison échoue, `veille` est absent et aucune pastille ne s'affiche.
 
 **Langue.** Le robot mesure la part de petits mots français dans chaque fiche. Une fiche écrite dans une autre langue est refaite ; si elle ne l'est toujours pas en français, le sujet suivant prend sa place.
 
-**Seconde enquête.** Un mot est dans les tendances parce qu'il a été tapé plus que d'habitude. Une fois les fiches écrites, l'IA compare chaque article aux mots tapés, aux recherches liées données par Google et aux pays. Si rien ne prouve le lien, ou si aucune fiche n'a pu être écrite, le robot cherche la raison dans la presse du pays où le mot a le plus grimpé, par internaute, puis refait la fiche : « terremoto » mène ainsi aux séismes de Colombie. Sans meilleure explication, la première fiche reste. Un sujet n'est écarté que si aucune des deux enquêtes ne donne de fiche.
+**Seconde enquête.** Pour la France, un mot est dans les tendances parce qu'il a été tapé plus que d'habitude. Une fois les fiches écrites, l'IA compare chaque article aux mots tapés et aux recherches liées données par Google. Si rien ne prouve le lien, ou si aucune fiche n'a pu être écrite, le robot cherche autrement la raison dans la presse française, puis refait la fiche. Sans meilleure explication, la première fiche reste. Un sujet n'est écarté que si aucune des deux enquêtes ne donne de fiche.
 
-**Lieux et ampleur.** L'IA donne les pays où le fait se passe, trois au plus (`lieux`). Une carte de « Monde » les affiche à côté de la catégorie, et en dessous le chiffre du classement (`recherches_etranger`) : les recherches faites hors de France et du pays de l'événement. Google arrondit ses volumes : ce chiffre est un ordre de grandeur. Le journal du 28 décembre 2026 a pu donner un chiffre par million d'internautes (`ratio_internautes`), ceux d'avant un chiffre par million d'habitants (`ratio_monde`), ou aucun. Le total des recherches (`volume_monde`), calculé sur toutes les recherches en hausse des pays étrangers, et la liste des pays sont dans le volet « Recherches et pays ».
+**Lieux.** L'IA donne les pays où le fait se passe, trois au plus (`lieux`). Une carte de « Monde » les affiche à côté de la catégorie. Les journaux faits avant le 29 décembre 2026 donnent aussi un nombre de recherches (`recherches_etranger`, `ratio_internautes` ou `ratio_monde`), que l'application affiche encore.
 
 **Position.** L'IA donne aussi la ville du fait et ses coordonnées, dans la même demande que la fiche (`position` : nom, latitude, longitude ; `null` si le fait concerne tout un pays). Pour une ville française, `lieux.py` prend la position officielle sur geo.api.gouv.fr, service public gratuit et sans clé ; entre communes du même nom, la plus proche de celle de l'IA. L'application remplace une position hors du pays par le centre du pays (`assets/pays.json`).
 
-**Regroupement.** L'IA reçoit 210 recherches au plus : les 90 plus fréquentes en France et 120 du monde, c'est-à-dire les plus fréquentes par internaute et les expressions communes à beaucoup de pays (« clint eastwood »). Pour chaque événement, elle donne des mots-clés ; le robot y rattache ensuite les formulations trop rares pour lui avoir été soumises. Après la rédaction, une seconde vérification réunit les fiches qui racontent la même histoire.
+**Regroupement.** L'IA reçoit les 90 recherches les plus fréquentes en France. Pour chaque événement, elle donne des mots-clés ; le robot y rattache ensuite les formulations trop rares pour lui avoir été soumises. Après la rédaction, une seconde vérification réunit les fiches qui racontent la même histoire.
 
 **Tri.** Seules les recherches de service sont écartées d'office (météo courante, horaires, loterie, programme télé). Pour le reste, la presse tranche : un sujet n'est écarté que si aucun article n'explique l'intérêt du jour. Chaque sujet écarté est noté avec sa raison dans le fichier du journal (`ecartes`) ; l'application ne l'affiche pas.
 
 **Articles.** Les liens de moins de 3 jours sont essayés dans l'ordre, jusqu'à 40, d'abord avec la recherche en français, puis dans la langue d'origine, puis avec les mots tapés par les gens. Un site qui refuse les robots (`robots.txt` ou réponse 403) n'est pas lu. Un seul article assez long suffit ; la fiche indique alors « Une seule source ».
 
-**Courbe des recherches.** Chaque fiche montre le graphique que Google Trends propose d'intégrer, pour les mots les plus tapés (trois au plus) : en France, ou, pour « Monde », dans le pays où le sujet pèse le plus par internaute. C'est le téléphone qui le charge, chez Google. Google refuse parfois la première visite : l'application réessaie une fois. Elle ajoute à la page une feuille de style (`STYLE` dans `Graphique.kt`) aux couleurs de l'application ; si Google change sa page, le graphique reprend son aspect d'origine.
+**Courbe des recherches.** Chaque fiche de « France » montre le graphique que Google Trends propose d'intégrer, pour les mots les plus tapés (trois au plus) en France. Une fiche de « Monde » n'en a pas. C'est le téléphone qui le charge, chez Google. Google refuse parfois la première visite : l'application réessaie une fois. Elle ajoute à la page une feuille de style (`STYLE` dans `Graphique.kt`) aux couleurs de l'application ; si Google change sa page, le graphique reprend son aspect d'origine.
 
 **Recherche et favoris.** Tout se passe sur le téléphone. La recherche (`Recherche.kt`) lit les journaux reçus, ignore accents et majuscules, et demande que tous les mots soient présents. Les favoris (`Favoris.kt`) sont des copies entières des fiches, dans `favoris.json` : ils restent si un journal est refait ou si le lien pCloud change. Les photos restent chargées depuis leur site.
 
-**Globe et carte.** « Monde » s'ouvre sur le globe, « France » sur la liste ; un bouton passe de l'une à l'autre vue, et chaque rubrique garde la sienne. Le globe (`Globe.kt`) est dessiné en OpenGL ES 3, sans bibliothèque ni clé. De loin, une seule image suffit ; de près, `Tuiles.kt` charge des tuiles fines lues dans l'APK (`terre_jour.tuiles` et `terre_nuit.tuiles`, 47 Mo en tout), de la même finesse sur toute la planète et sans réseau. « France » montre le même globe de près, avec le pays mis en valeur. Les sujets de France passent d'abord, puis ceux de l'étranger : la vue recule et glisse jusqu'au lieu (`Sphere.kt`), puis revient. Après un geste du lecteur, elle attend dix secondes avant de suivre de nouveau les sujets. `Carte.kt` gère les gestes et la pop-up, `Tour.kt` choisit le sujet montré : sur « Monde », et sur « France » après un geste du lecteur, le plus proche du centre de l'écran, sans attendre ; sinon, chacun à son tour, six secondes au moins. Un point touché reste affiché jusqu'au prochain geste, douze secondes au plus. Les images viennent de la NASA (Blue Marble le jour, Black Marble la nuit) et les frontières de Natural Earth, libres de droits. Pour les refaire : `uv run --with pillow --with numpy outils/images-terre.py DOSSIER_DE_TRAVAIL`. Si les animations d'Android sont coupées, le globe ne tourne pas seul. Le globe occupe tout l'écran, derrière les barres du téléphone ; les bandeaux du haut et du bas sont un voile (`voile` dans `Theme.kt`) de 25 % en mode sombre et de 50 % en mode clair, la plus faible opacité qui garde le texte lisible sur les images de la Terre. Les sujets et les pop-ups restent entre les bandeaux.
+**Globe et carte.** « Monde » s'ouvre sur le globe, « France » sur la liste ; un bouton passe de l'une à l'autre vue, et chaque rubrique garde la sienne. Le globe (`Globe.kt`) est dessiné en OpenGL ES 3, sans bibliothèque ni clé. De loin, une seule image suffit ; de près, `Tuiles.kt` charge des tuiles fines lues dans l'APK (`terre_jour.tuiles` et `terre_nuit.tuiles`, 47 Mo en tout), de la même finesse sur toute la planète et sans réseau. « France » montre le même globe de près, avec le pays mis en valeur. Les sujets de France passent d'abord, puis ceux de l'étranger : la vue recule et glisse jusqu'au lieu (`Sphere.kt`), puis revient. Après un geste du lecteur, elle attend dix secondes avant de suivre de nouveau les sujets. `Carte.kt` gère les gestes et la pop-up, `Tour.kt` choisit le sujet montré : sur « Monde », et sur « France » après un geste du lecteur, le plus proche du centre de l'écran, sans attendre ; sinon, chacun à son tour, six secondes au moins. Un point touché reste affiché jusqu'au prochain geste, douze secondes au plus. Les images viennent de la NASA (Blue Marble le jour, Black Marble la nuit) et les frontières de Natural Earth, libres de droits. Pour les refaire : `uv run --with pillow --with numpy outils/images-terre.py DOSSIER_DE_TRAVAIL`. Si les animations d'Android sont coupées, le globe ne tourne pas seul.
 
 **Interface.** Les trois listes sont dans une barre en bas de l'écran, avec icône et nom. Une fiche va de l'essentiel au détail : titre, durée de lecture (240 mots par minute), résumé, « Pourquoi on en parle », article, courbe, sources. Les boutons font au moins 48 dp. Chaque texte a un contraste d'au moins 4,5 pour 1 avec son fond, en mode sombre comme en mode clair ; un test le vérifie pour toutes les couleurs de `Theme.kt`. La taille du texte s'ajoute à celle d'Android. Les articles ouverts sont notés dans `lus.json` (`Lectures.kt`), les 3 000 derniers au plus.
 
@@ -92,12 +93,12 @@ Pour un lancement à la main : onglet Actions, « Préparateur », « Run workfl
 
 | Mode | Ce qu'il fait | Dépense |
 |---|---|---|
-| `essai-tendances` | vérifie que Google et la presse des pays sans statistiques répondent | aucune |
+| `essai-tendances` | vérifie que Google, Wikipédia et la presse répondent | aucune |
 | `essai-pcloud` | dépose un petit fichier d'essai | aucune |
 | `essai-youtube` | montre les vidéos proposées pour les sujets écrits dans « recherche » | aucune |
 | `normal` | prépare et dépose le journal | oui |
 
-Un journal déjà déposé n'est pas refait, sauf si « refaire » est coché. « jours » refait des jours précis, parmi les six derniers, du plus ancien au plus récent. Le journal est toujours celui de la veille, de minuit à minuit, heure de Paris.
+Un journal déjà déposé n'est pas refait, sauf si « refaire » est coché. « jours » refait des jours précis, parmi les six derniers (deux ou trois à la fois, pour finir dans le temps permis), du plus ancien au plus récent. Le journal est toujours celui de la veille, de minuit à minuit, heure de Paris.
 
 **Jours ratés.** Google n'affiche que les deux derniers jours. Les recherches de la veille sont donc enregistrées dans `donnees/attente/` avant toute demande à l'IA. Si le journal échoue (crédit Claude épuisé, plafond atteint, panne), ce fichier reste, et le passage suivant fait la veille puis tous les jours en attente, du plus récent au plus ancien. Au bout de 25 minutes, aucun autre journal n'est commencé : le reste attend le passage d'après. Un journal rattrapé longtemps après trouve moins d'articles de presse. L'exécution est marquée en échec, et GitHub peut prévenir par courriel. Le robot dépose aussi un index avec une `alerte` (`raison` : `credit`, `plafond` pour le mois, `plafond_jour` ou `panne` ; `jours` : ceux qui attendent), que l'application affiche en haut de l'accueil jusqu'au prochain journal réussi.
 

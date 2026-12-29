@@ -16,6 +16,7 @@ from . import actualites
 from .articles import Presse
 from .attente import Attente
 from .classements import Classements
+from .pays import ErreurMesures, Historique, mesurer
 from .edition import classement, comparer, en_json, fichier_index, fichier_jour, preparer
 from .etat import charger, enregistrer
 from .ia import MODELE, TARIFS, Compteur, ErreurIA, IaClaude, PlafondAtteint, credit_epuise
@@ -58,11 +59,11 @@ def _secret(nom: str) -> str:
 
 
 def essayer_tendances(jour: date) -> None:
-    """Vérifie, sans dépense, que Google et la presse répondent à cette machine."""
+    """Vérifie, sans dépense, que Google, Wikipédia et la presse répondent à cette machine."""
     tendances = collecter(jour, time.sleep)
     sujets = sorted(reunir(tendances), key=lambda s: -s.total)
     journal.info("%d recherches différentes. Les plus fréquentes : %s.", len(sujets), " ; ".join(s.nom for s in sujets[:15]))
-    actualites.collecter(jour)
+    actualites.collecter(jour, *mesurer(jour, Historique(RACINE / "donnees" / "pays")))
 
 
 def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE, recherche: str = "", jours: str = "") -> None:
@@ -113,7 +114,7 @@ def _preparer_journaux(
     Les jours choisis sont refaits du plus ancien au plus récent : chacun se compare ainsi à sa veille.
     Les recherches de la veille sont mises à l'abri avant toute demande à l'IA. Un jour raté reste en attente.
     """
-    debut = time.monotonic()
+    debut, historique = time.monotonic(), Historique(donnees / "pays")
     chemin, attente, classements = donnees / "etat.json", Attente(donnees / "attente"), Classements(donnees / "classements")
     etat = charger(chemin)
     veille = jour_couvert(maintenant)
@@ -150,7 +151,7 @@ def _preparer_journaux(
                     journal.warning("Temps écoulé : les jours restants seront faits au prochain passage.")
                     break
                 try:
-                    nom, contenu, places = _journal(ia, presse, youtube, jour, attente.lire(jour), maintenant, classements.lire(jour - timedelta(days=1)))
+                    nom, contenu, places = _journal(ia, presse, youtube, jour, attente.lire(jour), historique, maintenant, classements.lire(jour - timedelta(days=1)))
                 except (PlafondAtteint, anthropic.APIError):
                     raise
                 except Exception as e:  # propre à ce jour : les autres peuvent réussir
@@ -175,11 +176,14 @@ def _preparer_journaux(
 
 
 def _journal(
-    ia: IaClaude, presse: Presse, youtube: YouTube, jour: date, tendances: dict, maintenant: datetime, hier: dict[str, list[str]] | None,
+    ia: IaClaude, presse: Presse, youtube: YouTube, jour: date, tendances: dict, historique: Historique, maintenant: datetime,
+    hier: dict[str, list[str]] | None,
 ) -> tuple[str, bytes, dict[str, list[str]]]:
     """(nom, contenu, classement) du journal d'un jour, écrit comme si l'on était au plus tard à la fin du lendemain."""
     lendemain = datetime.combine(jour + timedelta(days=2), datetime.min.time(), PARIS)
-    edition = preparer(ia, presse, reunir(tendances), jour, min(maintenant, lendemain), youtube, actualites.collecter(jour))
+    rangs, adresses = mesurer(jour, historique)
+    faits = actualites.reperer(ia, actualites.collecter(jour, rangs, adresses), rangs, jour)
+    edition = preparer(ia, presse, reunir(tendances), jour, min(maintenant, lendemain), youtube, faits)
     if not edition.choisis():
         raise ErreurTendances("Aucune fiche n'a pu être écrite.")
     journal.info("Journal du %s : %d fiches France, %d Monde.", jour, len(edition.france()), len(edition.monde()))
@@ -200,7 +204,7 @@ def main() -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
         executer(options.mode, options.modele, options.refaire, recherche=options.recherche, jours=options.jours)
-    except (ErreurConfiguration, ErreurDepot, ErreurTendances, ErreurIA, PlafondAtteint, anthropic.APIError) as e:
+    except (ErreurConfiguration, ErreurDepot, ErreurTendances, ErreurMesures, ErreurIA, PlafondAtteint, anthropic.APIError) as e:
         if credit_epuise(e):
             journal.error("Le crédit Claude est épuisé. Une fois rechargé, les journaux en attente seront faits au prochain passage.")
         else:

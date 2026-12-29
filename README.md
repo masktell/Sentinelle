@@ -2,12 +2,12 @@
 
 **De quoi tout le monde parle, et pourquoi.**
 
-Un robot relève les recherches Google les plus fréquentes de la veille, lit la presse sur ces sujets et écrit une fiche courte pour chacun. Une application Android affiche le résultat.
+Un robot relève ce que les Français ont le plus cherché la veille et les pays dont on a parlé bien plus que d'habitude, lit la presse sur ces sujets et écrit une fiche courte pour chacun. Une application Android affiche le résultat.
 
 ## Dans l'application
 
 - **France** : les 10 sujets les plus cherchés en France.
-- **Monde** : les 10 sujets les plus cherchés hors du pays où ils se passent, sans ceux de la liste France. Concourent les 30 sujets les plus cherchés par internaute à l'étranger, pour que les petits pays aient leur chance, et l'actualité des 73 pays que Google ne mesure pas, dont la Chine, retrouvée dans la presse. Chaque carte indique où l'événement se passe et le nombre de recherches faites à l'étranger, du plus grand au plus petit.
+- **Monde** : l'actualité des 10 pays dont la journée a été la plus inhabituelle, un sujet par pays. Les 195 pays du monde ont la même chance : chacun est comparé à son ordinaire, d'après les lectures de sa page Wikipédia et le nombre d'articles de presse. Un sujet déjà dans la liste France n'y figure pas.
 - **Globe et carte** : « Monde » s'ouvre sur une Terre en 3D qui tourne seule et suit le doigt, « France » sur la liste, et sa carte est à un bouton : la vue s'éloigne pour un sujet qui se passe ailleurs, puis revient, et pincer l'écran montre toute la Terre. De jour en mode clair, de nuit avec les lumières des villes en mode sombre. Une pop-up présente chaque sujet à l'endroit où il se passe ; la toucher ouvre l'article. Le bouton « Voir la liste » affiche les sujets l'un sous l'autre.
 - **Évolution** : un nouvel article porte une pastille « New » bleue ; un article déjà présent la veille, une pastille avec les places gagnées (+2, en vert) ou perdues (−1, en rouge). La fiche l'explique en toutes lettres. France et Monde sont comptés à part.
 - **Une fiche** : une photo, le fait en bref, pourquoi on en parle, un article de deux minutes, parfois une vidéo d'une minute au plus à regarder sur place, et les sources à ouvrir.
