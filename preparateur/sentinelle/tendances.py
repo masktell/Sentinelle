@@ -14,7 +14,7 @@ from functools import partial
 from zoneinfo import ZoneInfo
 
 from . import baidu
-from .population import INTERNAUTES
+from .population import COMPTES
 
 # Les pays les plus peuplés d'abord : si Google finit par refuser de répondre, ce sont les petits qui manquent.
 PAYS = (
@@ -86,8 +86,10 @@ def hors_france(volumes: dict[str, int]) -> dict[str, int]:
 def par_internaute(tete: dict[str, int]) -> float:
     """Recherches par million d'internautes, additionnées sur tous les pays sauf la France.
 
-    Un petit pays, ou un pays où peu de gens ont Internet, pèse ainsi autant qu'un autre."""
-    return sum(v / INTERNAUTES[pays] for pays, v in hors_france(tete).items())
+    Seuls comptent les internautes du moteur lu : 27 % des Russes sur Internet utilisent Google. Un petit pays, un pays où
+    peu de gens ont Internet ou un pays où Google est peu utilisé pèse ainsi autant qu'un autre.
+    """
+    return sum(v / COMPTES[pays] for pays, v in hors_france(tete).items())
 
 
 class _SansRedirection(urllib.request.HTTPRedirectHandler):

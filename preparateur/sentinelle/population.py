@@ -1,4 +1,4 @@
-"""Habitants de chaque pays, en millions, et part de ceux qui utilisent Internet."""
+"""Pour chaque pays : habitants, part de ceux qui utilisent Internet, et part du moteur de recherche dont le robot lit les chiffres."""
 
 # Banque mondiale, 2025 ; Taïwan : estimation.
 HABITANTS = {
@@ -40,4 +40,24 @@ INTERNET = {
     "TW": 88.8,
 }
 
-INTERNAUTES = {pays: millions * INTERNET[pays] / 100 for pays, millions in HABITANTS.items()}  # en millions
+# En %. Google partout, sauf en Chine : Baidu. Moyenne de décembre 2025 à novembre 2026, tous appareils.
+# StatCounter Global Stats (https://gs.statcounter.com/search-engine-market-share), licence CC BY-SA 3.0.
+MOTEUR = {
+    "AE": 95.6, "AL": 94.8, "AM": 89.4, "AO": 92.1, "AR": 94.1, "AT": 82.1, "AU": 88.6, "AZ": 90.3, "BA": 95.8, "BD": 97.3,
+    "BE": 88.4, "BF": 94.5, "BG": 95.8, "BH": 97.3, "BJ": 95.0, "BO": 93.2, "BR": 89.0, "BY": 61.1, "CA": 85.9, "CD": 97.0,
+    "CG": 95.5, "CH": 82.0, "CI": 95.8, "CL": 90.7, "CM": 96.0, "CN": 51.2, "CO": 93.7, "CR": 90.0, "CU": 96.4, "CY": 91.5,
+    "CZ": 80.5, "DE": 84.5, "DK": 85.6, "DO": 88.7, "DZ": 96.9, "EC": 93.1, "EE": 85.8, "EG": 96.3, "ES": 93.0, "ET": 94.0,
+    "FI": 85.3, "FR": 88.3, "GA": 93.3, "GB": 91.4, "GE": 92.4, "GH": 96.9, "GN": 95.7, "GR": 95.4, "GT": 95.0, "HK": 90.9,
+    "HN": 87.6, "HR": 94.5, "HT": 95.9, "HU": 95.1, "ID": 92.8, "IE": 93.9, "IL": 98.3, "IN": 97.5, "IQ": 99.6, "IR": 99.0,
+    "IS": 84.1, "IT": 88.4, "JM": 90.0, "JO": 97.2, "JP": 61.6, "KE": 96.7, "KG": 83.8, "KH": 95.4, "KR": 47.8, "KW": 95.2,
+    "KZ": 68.5, "LB": 93.9, "LK": 93.4, "LT": 88.1, "LU": 82.9, "LV": 84.9, "LY": 95.9, "MA": 94.6, "MD": 86.4, "MG": 96.4,
+    "MK": 96.5, "ML": 95.3, "MM": 96.4, "MT": 87.7, "MX": 87.8, "MY": 92.8, "MZ": 92.3, "NG": 98.7, "NI": 90.6, "NL": 87.0,
+    "NO": 89.8, "NP": 96.3, "NZ": 89.3, "OM": 95.3, "PA": 89.7, "PE": 92.0, "PH": 90.6, "PK": 96.3, "PL": 89.0, "PR": 84.5,
+    "PT": 89.2, "PY": 92.0, "QA": 95.4, "RO": 96.3, "RS": 96.6, "RU": 26.9, "RW": 92.9, "SA": 95.6, "SE": 86.0, "SG": 92.8,
+    "SI": 92.8, "SK": 94.5, "SN": 95.3, "SV": 92.4, "TG": 94.9, "TH": 99.5, "TN": 93.7, "TR": 76.9, "TW": 80.7, "TZ": 97.4,
+    "UA": 90.1, "UG": 97.1, "US": 85.3, "UY": 93.9, "UZ": 74.2, "VE": 92.6, "VN": 94.1, "YE": 91.2, "ZA": 92.3, "ZM": 97.9,
+    "ZW": 94.3,
+}
+
+# En millions : les internautes dont les recherches sont comptées.
+COMPTES = {pays: millions * INTERNET[pays] / 100 * MOTEUR[pays] / 100 for pays, millions in HABITANTS.items()}

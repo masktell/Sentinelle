@@ -129,7 +129,7 @@ def test_les_recherches_sont_ramenees_au_nombre_d_internautes():
     tous = [francais, inde, hors_tete, finlande, partout]
     assert tendances.a_classer_monde(tous) == [partout, finlande, inde]
     assert tendances.a_classer_monde(tous, 2) == [partout, finlande]
-    assert inde.par_internaute == pytest.approx(1000 / (1463.866 * 0.70), rel=0.01)
+    assert inde.par_internaute == pytest.approx(1000 / (1463.866 * 0.70 * 0.975), rel=0.01)
 
 
 def test_a_population_egale_un_pays_peu_connecte_pese_davantage():
@@ -143,10 +143,18 @@ def test_seules_les_10_premieres_recherches_d_un_pays_comptent_pour_le_monde():
     assert {s.nom for s in sujets if s.tete} == {f"s{i}" for i in range(3, 13)}
 
 
+def test_un_pays_ou_google_est_peu_utilise_n_est_pas_desavantage():
+    # Coréens et Espagnols en ligne sont presque aussi nombreux, mais 48 % des premiers et 93 % des seconds utilisent Google.
+    coree, espagne = tete("a", {"KR": 1000}), tete("b", {"ES": 1000})
+    assert tendances.a_classer_monde([espagne, coree]) == [coree, espagne]
+    # En Chine, c'est la part de Baidu qui compte.
+    assert tete("c", {"CN": 1000}).par_internaute == pytest.approx(1000 / (1406.585 * 0.918 * 0.512), rel=0.01)
+
+
 def test_tous_les_pays_ont_un_nombre_d_internautes():
-    assert {*tendances.PAYS, "CN"} <= population.INTERNAUTES.keys()
-    assert population.HABITANTS.keys() == population.INTERNET.keys()
-    assert all(0 < part <= 100 for part in population.INTERNET.values())
+    assert {*tendances.PAYS, "CN"} <= population.COMPTES.keys()
+    assert population.HABITANTS.keys() == population.INTERNET.keys() == population.MOTEUR.keys()
+    assert all(0 < part <= 100 for part in [*population.INTERNET.values(), *population.MOTEUR.values()])
 
 
 def test_la_chine_vient_de_baidu_et_son_score_n_est_pas_un_nombre_de_recherches():
@@ -537,8 +545,8 @@ def test_les_recherches_faites_en_france_ne_comptent_pas_dans_le_monde():
     dernier = contenu["fiches"][contenu["monde"][1]]
     assert (dernier["volume_monde"], dernier["pays"]) == (10, ["FI"])
     assert contenu["fiches"][contenu["france"][0]]["pays"] == ["FR"]
-    # Le journal donne le chiffre du classement : 5 000 recherches pour 11,5 millions d'internautes belges, 10 pour 5,3 millions de Finlandais.
-    assert [contenu["fiches"][i]["ratio_internautes"] for i in contenu["monde"]] == [434.7, 1.9]
+    # Le journal donne le chiffre du classement : 5 000 recherches pour 10,2 millions de Belges sur Google, 10 pour 4,5 millions de Finlandais.
+    assert [contenu["fiches"][i]["ratio_internautes"] for i in contenu["monde"]] == [491.8, 2.2]
 
 
 def test_un_sujet_hors_du_top_10_francais_reste_dans_le_monde():
