@@ -242,10 +242,10 @@ class EcransTest {
         )) for (texte in genres + ambre + couleurs.primary + couleurs.onSurface + couleurs.onSurfaceVariant) for (fond in listOf(couleurs.background, couleurs.surfaceContainer)) {
             assertTrue("$texte sur $fond : ${rapport(texte, fond)}", rapport(texte, fond) >= 4.5)
         }
-        // Les bandeaux posés sur le globe : 99,9 % de la Terre de nuit est plus sombre que ce gris, et rien n'est plus sombre que cet océan de jour.
+        // La pop-up posée sur le globe : 99,9 % de la Terre de nuit est plus sombre que ce gris, et rien n'est plus sombre que cet océan de jour.
         for ((couleurs, sombre, terre) in listOf(Triple(SOMBRE, true, Color(0xFF8C8C8C)), Triple(CLAIR, false, Color(0xFF000308)))) {
             val fond = couleurs.background.copy(alpha = voile(sombre)).compositeOver(terre)
-            assertTrue("bandeau, sombre=$sombre : ${rapport(couleurs.primary, fond)}", rapport(couleurs.primary, fond) >= 4.5)
+            assertTrue("pop-up, sombre=$sombre : ${rapport(couleurs.primary, fond)}", rapport(couleurs.primary, fond) >= 4.5)
         }
     }
 
@@ -308,6 +308,8 @@ class EcransTest {
         montree = fiche
         ecran.onNodeWithText("Recherches et pays").performScrollTo().performClick()
         ecran.onNodeWithText("Tous pays confondus · Google : 232\u202F600+").performScrollTo().assertIsDisplayed()
+        montree = fiche.copy(recherches = emptyList(), pays = emptyList(), volumeMonde = 0)
+        ecran.onNodeWithText("Recherches et pays").assertDoesNotExist()
     }
 
     @Test

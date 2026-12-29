@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,11 +37,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,7 +53,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -93,11 +95,9 @@ internal class Regard(x: Float, y: Float, zoom: Float = 1f, montre: Int = -1) {
     }
 }
 
-/** `debord` : pixels dont le globe dépasse en haut et en bas, derrière les bandeaux. Les sujets et les pop-ups restent entre les bandeaux.
- *
- * Les sujets sur le globe, avec une pop-up à la fois. « Monde » : la Terre entière, qui tourne. « France » : la vue reste sur la France et ne s'en éloigne que pour un sujet qui se passe ailleurs. */
+/** Les sujets sur le globe, avec une pop-up à la fois. « Monde » : la Terre entière, qui tourne. « France » : la vue reste sur la France et ne s'en éloigne que pour un sujet qui se passe ailleurs. */
 @Composable
-internal fun Carte(fiches: List<Fiche>, rubrique: Rubrique, debord: Int, onFiche: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+internal fun Carte(fiches: List<Fiche>, rubrique: Rubrique, onFiche: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
     val contexte = LocalContext.current
     val pays = remember { lirePays(contexte.assets.open("pays.json").bufferedReader().use { it.readText() }) }
     val endroits = remember(fiches, rubrique) { fiches.map { endroit(it, rubrique, pays) } }
@@ -166,12 +166,7 @@ internal fun Carte(fiches: List<Fiche>, rubrique: Rubrique, debord: Int, onFiche
         val terre = if (sombre) R.drawable.terre_nuit else R.drawable.terre_jour
         val tuiles = if (sombre) "terre_nuit.tuiles" else "terre_jour.tuiles"
         key(sombre) {
-            AndroidView({ VueGlobe(it, terre, tuiles, R.drawable.france.takeIf { france }, floatArrayOf(fond.red, fond.green, fond.blue), sombre) }, Modifier.layout { mesurable, contraintes ->
-                // Autant en haut qu'en bas : le centre du globe reste celui de la carte.
-                val hauteur = contraintes.maxHeight + 2 * debord
-                val vue = mesurable.measure(Constraints.fixed(contraintes.maxWidth, hauteur))
-                layout(contraintes.maxWidth, contraintes.maxHeight) { vue.place(0, -debord) }
-            }) { vue ->
+            AndroidView({ VueGlobe(it, terre, tuiles, R.drawable.france.takeIf { france }, floatArrayOf(fond.red, fond.green, fond.blue), sombre) }, Modifier.fillMaxSize()) { vue ->
                 val r = rayon * regard.zoom
                 vue.montrer(Scene(regard.x, regard.y, r, regard.zoom, points.mapIndexedNotNull { i, point ->
                     val p = projeter(point ?: return@mapIndexedNotNull null, regard.x, regard.y)
@@ -296,7 +291,9 @@ private class Doigt {
 private fun Bulle(fiche: Fiche, endroit: Endroit, taille: Size, point: () -> Offset?, onClic: () -> Unit) {
     val apparition = remember { Animatable(0f) }
     LaunchedEffect(Unit) { apparition.animateTo(1f, tween(250)) }
-    val fond = MaterialTheme.colorScheme.surfaceContainer
+    val fond = MaterialTheme.colorScheme.background
+    val encre = MaterialTheme.colorScheme.primary
+    val texte = LocalTextStyle.current.copy(color = encre, shadow = Shadow(fond, blurRadius = 12f))
     var haut by remember { mutableFloatStateOf(0f) }
     var hauteur by remember { mutableFloatStateOf(0f) }
     Canvas(Modifier.fillMaxSize()) {
@@ -330,16 +327,16 @@ private fun Bulle(fiche: Fiche, endroit: Endroit, taille: Size, point: () -> Off
                 }
             }
             .graphicsLayer { alpha = apparition.value }
-            .shadow(8.dp, FORME_BULLE).clip(FORME_BULLE).background(fond)
+            .clip(FORME_BULLE).background(fond.copy(alpha = voile(LocalSombre.current))).border(1.dp, encre.copy(alpha = 0.25f), FORME_BULLE)
             .clickable(onClickLabel = "Lire l’article", onClick = onClic).semantics(mergeDescendants = true) {}
             .widthIn(min = 200.dp).padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Photo(fiche, Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)), null)
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(endroit.nom, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = genre(fiche.categorie).couleur, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(fiche.titre, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Text(fiche.enBref, fontSize = 13.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(endroit.nom, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, style = texte, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(fiche.titre, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, style = texte, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(fiche.enBref, fontSize = 13.sp, lineHeight = 17.sp, style = texte, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
