@@ -121,9 +121,14 @@ _LISTER = """Tu dresses la liste des actualités du {jour} dans des pays peu sui
 pays : chaque ligne `=== CODE ===` ouvre un pays ; après la barre, le journal. Ces journaux sont de bords opposés : proches du \
 pouvoir, indépendants, d'opposition ou en exil.
 
-Fais la liste la plus complète possible des faits qui se passent dans chaque pays ou qui le concernent directement. Réunis les \
+Fais la liste des faits qui se passent dans chaque pays ou qui le concernent directement, et que des gens d'autres pays ont pu \
+chercher sur Google. Réunis les \
 titres qui parlent du même fait, et garde aussi un fait rapporté par un seul bord. Énonce le fait sans prendre parti. Ignore ce qui n'est pas une actualité du pays : publicité, voyage, encyclopédie, statistiques de \
 joueurs, homonymes (un quartier, une entreprise, une personne du même nom), pays seulement cité en passant.
+Ignore aussi ce qui n'a presque aucune chance d'être cherché à l'étranger : réunion, nomination ou inauguration locale, visite de \
+routine, discours, formation, budget, vie des administrations et des syndicats. Garde ce qui dépasse les frontières : guerre, attentat, \
+catastrophe, accident grave, maladie, coup d'État, élection, crise avec un autre pays, sport international, personne connue à \
+l'étranger, voyage, record, découverte, affaire étonnante. Dans le doute, garde.
 
 Pour chaque actualité :
 - pays : le code donné ;
