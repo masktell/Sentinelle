@@ -192,7 +192,9 @@ def _evenement(membres: list[Sujet], nom: str, requetes: list[tuple[str, str]]) 
 _CHERCHE = """Beaucoup de gens ont cherché ce sujet sur Google le {jour}, et ton lecteur veut comprendre pourquoi."""
 _CHERCHE_VRAI = """vrai si les articles expliquent pourquoi le sujet a été cherché ce jour-là (fait, annonce, match, sortie, temps \
 fort comme le Black Friday…). Faux seulement s'ils n'expliquent rien ou parlent tous d'autre chose"""
-_MONDE = """Ce fait a marqué l'actualité de ce pays le {jour}. Ton lecteur vit en France et ne connaît pas ce pays."""
+_MONDE = """Ce fait a marqué l'actualité de ce pays le {jour}. Ton lecteur vit en France et ne connaît pas ce pays. \
+Nomme justement ses habitants : ceux du Guyana sont les Guyaniens (les Guyanais sont ceux de la Guyane française), ceux du Niger les Nigériens, ceux du Nigeria les Nigérians, \
+ceux de la Dominique les Dominiquais."""
 _MONDE_VRAI = """vrai si les articles racontent ce fait, ou sa suite, et qu'il date de ces derniers jours. Faux s'ils parlent tous d'autre chose"""
 
 _ECRIRE = """Tu es journaliste. {contexte} Il lit le soir, n'y connaît rien et n'a que deux minutes. Écris en français simple, à partir des SEULS articles fournis.
