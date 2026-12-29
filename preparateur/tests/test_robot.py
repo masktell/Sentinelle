@@ -568,12 +568,21 @@ def test_la_presse_du_jour_est_lue_page_apres_page(monkeypatch):
         lues.append((filtre, premier))
         return pages.get(premier, flux_bing()) if filtre == actualites.PAR_DATE else flux_bing(("Pluies", "Wed, 23 Dec 2026 10:00:00 GMT"))
 
-    assert actualites.collecter(JOUR, lire, MAINTENANT) == {"NE": ["Pluies | ", "Coup d’État | ", "minuit | "]}
+    assert actualites.collecter(JOUR, lire, MAINTENANT, lambda _: None) == {"NE": ["Pluies | ", "Coup d’État | ", "minuit | "]}
     # Le premier filtre s'arrête quand une page n'apporte rien, le tri par date quand il passe la veille.
     assert lues == [(actualites.DERNIER_JOUR, "1"), (actualites.DERNIER_JOUR, "11"), *((actualites.PAR_DATE, n) for n in ("1", "11", "21"))]
     lues.clear()
-    actualites.collecter(date(2026, 12, 20), lire, MAINTENANT)
+    actualites.collecter(date(2026, 12, 20), lire, MAINTENANT, lambda _: None)
     assert lues[0] == (actualites.DERNIERE_SEMAINE, "1")
+
+
+def test_bing_qui_refuse_est_relance_plus_tard(monkeypatch):
+    monkeypatch.setattr(actualites, "ABSENTS", {"KI": (("Kiribati", "fr"),)})
+    monkeypatch.setattr(actualites, "JOURNAUX", {})
+    reponses, attentes = iter(["<html><br>refus", "<html><br>refus"]), []
+    lire = lambda url: next(reponses, flux_bing(("Marée", "Wed, 23 Dec 2026 10:00:00 GMT")))
+    assert actualites.collecter(JOUR, lire, MAINTENANT, attentes.append) == {"KI": ["Marée | "]}
+    assert attentes == [*actualites.ATTENTES]
 
 
 def test_les_journaux_de_chaque_bord_parlent_a_tour_de_role(monkeypatch):
@@ -584,7 +593,7 @@ def test_les_journaux_de_chaque_bord_parlent_a_tour_de_role(monkeypatch):
         [q] = parse_qs(urlsplit(url).query)["q"]
         return flux_bing(*((f"{q} {i}", "Wed, 23 Dec 2026 10:00:00 GMT") for i in range(2)))
 
-    assert [t.removesuffix(" | ") for t in actualites.collecter(JOUR, lire, MAINTENANT)["KI"]] == [
+    assert [t.removesuffix(" | ") for t in actualites.collecter(JOUR, lire, MAINTENANT, lambda _: None)["KI"]] == [
         "site:etat.ki 0", "Kiribati site:rnz.co.nz 0", "Kiribati 0", "site:radio.ki 0", "Kiribati site:rnz.co.nz 1", "Kiribati 1", "site:etat.ki 1", "site:radio.ki 1",
     ]
     assert absents.JOURNAUX.keys() <= absents.ABSENTS.keys()

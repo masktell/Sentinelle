@@ -4,6 +4,7 @@ from __future__ import annotations
 import http.client
 import logging
 import re
+import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -21,7 +22,8 @@ from .tendances import FRANCE, PARIS, Sujet, cle, hors_france, total
 
 DERNIER_JOUR, DERNIERE_SEMAINE, PAR_DATE = 'interval="7"', 'interval="8"', 'sortbydate="1"'  # filtres de Bing Actualités
 PAGES = 8  # pages de résultats lues au plus par nom de pays et par filtre ; une page a dix titres
-PARALLELE_PRESSE = 8
+PARALLELE_PRESSE = 3  # au-delà, Bing refuse de répondre
+ATTENTES = (10, 30)  # secondes avant un nouvel essai quand Bing refuse : il renvoie alors une page au lieu de la liste
 AILLEURS = 2  # troisième source de titres d'un pays, après les deux bords de `JOURNAUX` : la recherche par nom
 PARALLELE = 4
 TITRES_PAYS = 150  # titres gardés par pays
@@ -52,7 +54,9 @@ class Actualite:
 # --- Titres de la presse ----------------------------------------------------
 
 
-def collecter(jour: date, lire: Callable[[str], str] = telecharger, maintenant: datetime | None = None) -> dict[str, list[str]]:
+def collecter(
+    jour: date, lire: Callable[[str], str] = telecharger, maintenant: datetime | None = None, attendre: Callable[[float], None] = time.sleep,
+) -> dict[str, list[str]]:
     """Titres parus ce jour-là, heure de Paris, sur chaque pays absent des statistiques. Un pays en panne est laissé de côté."""
     aujourdhui = (maintenant or datetime.now(PARIS)).astimezone(PARIS).date()
     # Le tri par date oublie beaucoup d'articles, et le filtre de durée en oublie d'autres : l'un complète l'autre.
@@ -64,7 +68,7 @@ def collecter(jour: date, lire: Callable[[str], str] = telecharger, maintenant: 
                 *mots, adresse = entree.split()
                 demandes.append((pays, camp, " ".join([*mots, f"site:{adresse}"]), "", filtres[:1]))
     with ThreadPoolExecutor(PARALLELE_PRESSE) as equipe:
-        listes = list(equipe.map(lambda d: _titres(d[2], d[3], jour, d[4], lire), demandes))
+        listes = list(equipe.map(lambda d: _titres(d[2], d[3], jour, d[4], lambda url: _flux(url, lire, attendre)), demandes))
     par_pays: dict[str, tuple[list[list[str]], ...]] = {}
     for (pays, camp, *_), liste in zip(demandes, listes):
         par_pays.setdefault(pays, ([], [], []))[camp].append(liste)
@@ -84,7 +88,16 @@ def _tour(*listes: list[str]) -> list[str]:
     return [titre for rang in zip_longest(*listes) for titre in rang if titre]
 
 
-def _titres(recherche: str, langue: str, jour: date, filtres: tuple[str, ...], lire: Callable[[str], str]) -> list[str]:
+def _flux(url: str, lire: Callable[[str], str], attendre: Callable[[float], None]) -> ET.Element:
+    for attente in ATTENTES:
+        try:
+            return ET.fromstring(lire(url))
+        except (OSError, http.client.HTTPException, ET.ParseError):
+            attendre(attente)
+    return ET.fromstring(lire(url))
+
+
+def _titres(recherche: str, langue: str, jour: date, filtres: tuple[str, ...], lire: Callable[[str], ET.Element]) -> list[str]:
     """« titre | site », pour chaque filtre, page après page, jusqu'à ne plus rien trouver de neuf ou, par date, jusqu'à passer la veille du jour voulu."""
     trouves: dict[str, None] = {}
     marche = {"setlang": langue} if langue else {}
@@ -95,7 +108,7 @@ def _titres(recherche: str, langue: str, jour: date, filtres: tuple[str, ...], l
         for page in range(PAGES):
             parametres = {"q": recherche, "format": "rss", "qft": filtre, "first": 1 + 10 * page} | marche
             try:
-                racine = ET.fromstring(lire(f"https://www.bing.com/news/search?{urlencode(parametres)}"))
+                racine = lire(f"https://www.bing.com/news/search?{urlencode(parametres)}")
             except (OSError, http.client.HTTPException, ET.ParseError) as e:
                 journal.warning("Actualités « %s » impossibles (%s).", recherche, type(e).__name__)
                 return list(trouves)
@@ -231,6 +244,8 @@ def relier(ia: Ia, actualites: list[Actualite], sujets: list[Sujet], jour: date)
                 requetes = tuple(dict.fromkeys((r.strip(), langue) for r, langue in presse if r.strip() and langue))
                 liees.append((replace(actualite, requetes=requetes), [cherches[n - 1] for n in sorted(numeros)]))
     journal.info("%d actualités de pays sans statistiques, dont %d cherchées à l'étranger.", len(actualites), len(liees))
+    for a, trouves in liees:
+        journal.info("    %s, %s : %s.", a.pays, a.nom, ", ".join(f"{s.nom} ({total(hors_france(s.volumes))})" for s in trouves))
     return liees
 
 
