@@ -14,7 +14,7 @@ from functools import partial
 from zoneinfo import ZoneInfo
 
 from . import baidu
-from .population import HABITANTS
+from .population import INTERNAUTES
 
 # Les pays les plus peuplés d'abord : si Google finit par refuser de répondre, ce sont les petits qui manquent.
 PAYS = (
@@ -69,8 +69,8 @@ class Sujet:
         return total(self.volumes)
 
     @property
-    def par_habitant(self) -> float:
-        return par_habitant(self.tete)
+    def par_internaute(self) -> float:
+        return par_internaute(self.tete)
 
 
 def total(volumes: dict[str, int]) -> int:
@@ -83,9 +83,11 @@ def hors_france(volumes: dict[str, int]) -> dict[str, int]:
     return {pays: v for pays, v in volumes.items() if pays != FRANCE}
 
 
-def par_habitant(tete: dict[str, int]) -> float:
-    """Recherches par million d'habitants, additionnées sur tous les pays sauf la France : un petit pays pèse autant qu'un grand."""
-    return sum(v / HABITANTS[pays] for pays, v in hors_france(tete).items())
+def par_internaute(tete: dict[str, int]) -> float:
+    """Recherches par million d'internautes, additionnées sur tous les pays sauf la France.
+
+    Un petit pays, ou un pays où peu de gens ont Internet, pèse ainsi autant qu'un autre."""
+    return sum(v / INTERNAUTES[pays] for pays, v in hors_france(tete).items())
 
 
 class _SansRedirection(urllib.request.HTTPRedirectHandler):
@@ -202,7 +204,7 @@ def a_classer(sujets: list[Sujet], nombre: int = 90) -> list[Sujet]:
 
 
 def a_classer_monde(sujets: list[Sujet], nombre: int = 120, nombre_communs: int = 40) -> list[Sujet]:
-    """Les recherches les plus fréquentes par habitant, parmi les 10 premières de chaque pays étranger.
+    """Les recherches les plus fréquentes par internaute, parmi les 10 premières de chaque pays étranger.
 
     S'y ajoutent les expressions communes à beaucoup de pays (« clint eastwood »), dont chaque formulation est rare.
     """
@@ -216,7 +218,7 @@ def a_classer_monde(sujets: list[Sujet], nombre: int = 120, nombre_communs: int 
             meilleur.setdefault(paire, s)
     communs = sorted((p for p in pays_de if len(pays_de[p]) >= PAYS_COMMUNS), key=lambda p: -len(pays_de[p]))
     choisis = {id(s): s for s in (meilleur[p] for p in communs[:nombre_communs])}
-    for s in sorted((s for s in etrangers if hors_france(s.tete)), key=lambda s: -s.par_habitant):
+    for s in sorted((s for s in etrangers if hors_france(s.tete)), key=lambda s: -s.par_internaute):
         if len(choisis) >= nombre:
             break
         choisis.setdefault(id(s), s)

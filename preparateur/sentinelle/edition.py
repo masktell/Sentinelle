@@ -12,6 +12,7 @@ from datetime import date, datetime, timezone
 from .articles import Photo, Presse
 from .baidu import CHINE
 from .ia import ErreurIA, Ia, PlafondAtteint
+from .lieux import situer
 from .redaction import Evenement, choisir_photo, doublons, ecrire, enqueter, piste, regrouper, sans_preuve, suites
 from .tendances import FRANCE, Sujet, a_classer, a_classer_monde, hors_france, total
 from .youtube import YouTube
@@ -37,10 +38,10 @@ class Edition:
         return sorted((e for e in self.evenements if e.france), key=lambda e: -e.france)[:FICHES]
 
     def monde(self) -> list[Evenement]:
-        """Sujets les plus cherchés par habitant à l'étranger, tous pays additionnés, sans ceux de la liste France."""
+        """Sujets les plus cherchés par internaute à l'étranger, tous pays additionnés, sans ceux de la liste France."""
         deja = {id(e) for e in self.france()}
         retenus = (e for e in self.evenements if hors_france(e.tete) and id(e) not in deja)
-        return sorted(retenus, key=lambda e: -e.par_habitant)[:FICHES]
+        return sorted(retenus, key=lambda e: -e.par_internaute)[:FICHES]
 
     def choisis(self) -> list[Evenement]:
         return list({id(e): e for e in self.france() + self.monde()}.values())
@@ -121,10 +122,11 @@ def _fiche(
         "Écrite : %s (%d article(s) lu(s), %d utile(s), %s, %s).", fiche["titre"], len(articles), len(utiles),
         f"photo de {photo['site']}", f"vidéo de {video.duree} s « {video.titre} »" if video else f"aucune des {len(videos)} vidéo(s)",
     )
+    lieux = _lieux(fiche["lieux"])
     return {
         "categorie": fiche["categorie"], "titre": fiche["titre"].strip(), "en_bref": fiche["en_bref"].strip(),
         "pourquoi": fiche["pourquoi"].strip(), "article": [p.strip() for p in fiche["article"] if p.strip()],
-        "lieux": _lieux(fiche["lieux"]),
+        "lieux": lieux, "position": situer(fiche["endroit"], lieux),
         "sources": [{"site": a.site, "titre": a.titre, "url": a.url} for a in utiles],
         "image": photo,
         "video": video and {"url": video.url, "titre": video.titre, "site": "YouTube", "vignette": video.vignette, "duree": video.duree, "verticale": video.verticale},
@@ -235,7 +237,7 @@ def fichier_jour(edition: Edition, jour: date, pays_lus: int, maintenant: dateti
             "volume_france": e.france,
             "volume_monde": total(volumes),
             "score_baidu": e.volumes.get(CHINE, 0),
-            "ratio_monde": round(e.par_habitant, 1),
+            "ratio_internautes": round(e.par_internaute, 1),
             "courbe_france": _courbe(e, [FRANCE]),
             "courbe_monde": _courbe(e, e.foyers),
             "pays": sorted(volumes, key=lambda p: (-volumes[p], p)),

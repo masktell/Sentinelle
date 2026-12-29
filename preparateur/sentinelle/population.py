@@ -1,5 +1,6 @@
-"""Habitants de chaque pays, en millions (Banque mondiale, 2025 ; Taïwan : estimation)."""
+"""Habitants de chaque pays, en millions, et part de ceux qui utilisent Internet."""
 
+# Banque mondiale, 2025 ; Taïwan : estimation.
 HABITANTS = {
     "AE": 11.513, "AL": 2.35, "AM": 3.087, "AO": 39.04, "AR": 45.851, "AT": 9.207, "AU": 27.611, "AZ": 10.244,
     "BA": 3.14, "BD": 175.687, "BE": 11.919, "BF": 24.075, "BG": 6.43, "BH": 1.603, "BJ": 14.814, "BO": 12.582,
@@ -19,3 +20,24 @@ HABITANTS = {
     "UA": 38.98, "UG": 51.385, "US": 341.785, "UY": 3.385, "UZ": 37.053, "VE": 28.517, "VN": 101.599, "YE": 41.774,
     "ZA": 64.747, "ZM": 21.914, "ZW": 16.951,
 }
+
+# En %. Union internationale des télécommunications, publié par la Banque mondiale (IT.NET.USER.ZS) : 2024 ou 2025, sauf
+# Porto Rico (2022), Birmanie (2020) et Yémen (2019). Taïwan : TWNIC, 2025, adultes.
+INTERNET = {
+    "AE": 100, "AL": 85.9, "AM": 83.4, "AO": 40.7, "AR": 89.7, "AT": 91.9, "AU": 96.1, "AZ": 90.8, "BA": 90.1, "BD": 53.4,
+    "BE": 96.5, "BF": 28.3, "BG": 79.7, "BH": 100, "BJ": 34, "BO": 79.7, "BR": 84.9, "BY": 95.5, "CA": 94.4, "CD": 19.7,
+    "CG": 47.3, "CH": 97.3, "CI": 41.4, "CL": 95.6, "CM": 46.3, "CN": 91.8, "CO": 79.3, "CR": 90.0, "CU": 70.5, "CY": 89.6,
+    "CZ": 88.5, "DE": 94.6, "DK": 99.8, "DO": 91.0, "DZ": 77.4, "EC": 80.1, "EE": 92.2, "EG": 74.6, "ES": 96.3, "ET": 21.9,
+    "FI": 94.1, "FR": 89.6, "GA": 68.7, "GB": 95.5, "GE": 83.8, "GH": 72.2, "GN": 33.3, "GR": 89.2, "GT": 60.2, "HK": 95.8,
+    "HN": 58.6, "HR": 85.9, "HT": 47.9, "HU": 92.8, "ID": 77.6, "IE": 97.2, "IL": 88.2, "IN": 70, "IQ": 81.5, "IR": 85.3,
+    "IS": 98.2, "IT": 90.3, "JM": 90.1, "JO": 95.6, "JP": 85.5, "KE": 35.0, "KG": 92.0, "KH": 68.5, "KR": 96.1, "KW": 100,
+    "KZ": 93.4, "LB": 80.6, "LK": 49.9, "LT": 89.2, "LU": 99.1, "LV": 94.4, "LY": 82.0, "MA": 91.2, "MD": 77.4, "MG": 18.7,
+    "MK": 93.1, "ML": 36.8, "MM": 45.4, "MT": 93.9, "MX": 83.1, "MY": 98.3, "MZ": 20.5, "NG": 41.2, "NI": 61.4, "NL": 97.0,
+    "NO": 99, "NP": 46.3, "NZ": 93.5, "OM": 95.3, "PA": 72.8, "PE": 82.0, "PH": 67.3, "PK": 57.3, "PL": 89.7, "PR": 87.3,
+    "PT": 89.5, "PY": 85.4, "QA": 98.1, "RO": 93.2, "RS": 90.0, "RU": 95.6, "RW": 31.7, "SA": 100, "SE": 95.8, "SG": 97.4,
+    "SI": 91.6, "SK": 89.8, "SN": 62.3, "SV": 82.2, "TG": 39.5, "TH": 92.3, "TN": 77.7, "TR": 89.8, "TZ": 31.2, "UA": 82.5,
+    "UG": 8.9, "US": 94.7, "UY": 92.0, "UZ": 89.5, "VE": 76.7, "VN": 87.1, "YE": 17.5, "ZA": 78.4, "ZM": 29.7, "ZW": 41.6,
+    "TW": 88.8,
+}
+
+INTERNAUTES = {pays: millions * INTERNET[pays] / 100 for pays, millions in HABITANTS.items()}  # en millions

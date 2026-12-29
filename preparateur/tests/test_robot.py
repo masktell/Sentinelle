@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 import anthropic
 import pytest
 
-from sentinelle import articles, cli, edition, ia, population, redaction, tendances
+from sentinelle import articles, cli, edition, ia, lieux, population, redaction, tendances
 from sentinelle.articles import Article, Presse, Photo
 from sentinelle.attente import Attente
 from sentinelle.etat import Etat, charger, enregistrer
@@ -122,14 +122,20 @@ def test_seules_les_100_premieres_recherches_d_un_pays_comptent_sauf_en_france()
     assert sujets["s51"] == {"FR": 51, "US": 51} and sujets["s50"] == {"FR": 50}
 
 
-def test_les_recherches_sont_ramenees_au_nombre_d_habitants():
-    # Pour un même volume, la Finlande (5,7 millions) pèse plus que l'Inde (1 464 millions) ; les pays s'additionnent.
+def test_les_recherches_sont_ramenees_au_nombre_d_internautes():
+    # Pour un même volume, la Finlande (5,3 millions d'internautes) pèse plus que l'Inde (1 025 millions) ; les pays s'additionnent.
     inde, finlande, partout = tete("a", {"IN": 1000}), tete("b", {"FI": 1000}), tete("c", {"FI": 1000, "SE": 10})
     hors_tete, francais = Sujet("d", {"FI": 99_999}), tete("pantin", {"FR": 99_999})
     tous = [francais, inde, hors_tete, finlande, partout]
     assert tendances.a_classer_monde(tous) == [partout, finlande, inde]
     assert tendances.a_classer_monde(tous, 2) == [partout, finlande]
-    assert inde.par_habitant == pytest.approx(1000 / 1463.866, rel=0.01)
+    assert inde.par_internaute == pytest.approx(1000 / (1463.866 * 0.70), rel=0.01)
+
+
+def test_a_population_egale_un_pays_peu_connecte_pese_davantage():
+    # Madagascar et le Ghana ont presque autant d'habitants, mais 19 % et 72 % d'internautes.
+    ghana, madagascar = tete("a", {"GH": 1000}), tete("b", {"MG": 1000})
+    assert tendances.a_classer_monde([ghana, madagascar]) == [madagascar, ghana]
 
 
 def test_seules_les_10_premieres_recherches_d_un_pays_comptent_pour_le_monde():
@@ -137,8 +143,10 @@ def test_seules_les_10_premieres_recherches_d_un_pays_comptent_pour_le_monde():
     assert {s.nom for s in sujets if s.tete} == {f"s{i}" for i in range(3, 13)}
 
 
-def test_tous_les_pays_ont_un_nombre_d_habitants():
-    assert {*tendances.PAYS, "CN"} <= population.HABITANTS.keys()
+def test_tous_les_pays_ont_un_nombre_d_internautes():
+    assert {*tendances.PAYS, "CN"} <= population.INTERNAUTES.keys()
+    assert population.HABITANTS.keys() == population.INTERNET.keys()
+    assert all(0 < part <= 100 for part in population.INTERNET.values())
 
 
 def test_la_chine_vient_de_baidu_et_son_score_n_est_pas_un_nombre_de_recherches():
@@ -432,6 +440,7 @@ def fiche(titre, **autres):
     return {
         "actualite": True, "raison": "", "categorie": "sport", "titre": titre, "en_bref": "b", "pourquoi": "p",
         "article": ["a", "b", "c"], "sources_utilisees": [1], "video": 0, "lieux": [], "illustration": "stadium",
+        "endroit": {"nom": "", "latitude": 0, "longitude": 0},
     } | autres
 
 
@@ -512,7 +521,7 @@ def monde(client, *sujets):
     return [x.nom for x in e.monde()], [x.nom for x in e.france()]
 
 
-def test_le_monde_est_classe_par_habitant_sans_la_liste_france():
+def test_le_monde_est_classe_par_internaute_sans_la_liste_france():
     sujets = tete("d", {"US": 1000}), tete("c", {"FI": 900}), tete("b", {"FI": 800, "SE": 5000}), tete("trêve", {"FR": 50, "UA": 5000})
     assert monde(FausseIa(), *sujets) == (["b", "c", "d"], ["trêve"])
 
@@ -528,8 +537,8 @@ def test_les_recherches_faites_en_france_ne_comptent_pas_dans_le_monde():
     dernier = contenu["fiches"][contenu["monde"][1]]
     assert (dernier["volume_monde"], dernier["pays"]) == (10, ["FI"])
     assert contenu["fiches"][contenu["france"][0]]["pays"] == ["FR"]
-    # Le journal donne le chiffre du classement : 5 000 recherches pour 11,919 millions de Belges, 10 pour 5,644 millions de Finlandais.
-    assert [contenu["fiches"][i]["ratio_monde"] for i in contenu["monde"]] == [419.5, 1.8]
+    # Le journal donne le chiffre du classement : 5 000 recherches pour 11,5 millions d'internautes belges, 10 pour 5,3 millions de Finlandais.
+    assert [contenu["fiches"][i]["ratio_internautes"] for i in contenu["monde"]] == [434.7, 1.9]
 
 
 def test_un_sujet_hors_du_top_10_francais_reste_dans_le_monde():
@@ -695,6 +704,34 @@ def test_la_fiche_dit_ou_le_fait_se_passe_et_non_ou_il_est_cherche():
     [f] = json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["fiches"]
     assert f["lieux"] == ["US", "GB", "CA"]
     assert f["pays"] == ["CL", "PE"]
+
+
+def test_une_ville_francaise_prend_sa_position_officielle(monkeypatch):
+    communes = [("Saint-Denis", 55.45, -20.88), ("Saint-Denis", 2.36, 48.93), ("Saint-Denis-en-Val", 1.96, 47.87)]
+    reponse = json.dumps([{"nom": n, "centre": {"coordinates": [x, y]}} for n, x, y in communes])
+    demandes = []
+    monkeypatch.setattr(lieux, "telecharger", lambda url: demandes.append(url) or reponse)
+    assert lieux.situer({"nom": "saint denis", "latitude": 48.9, "longitude": 2.4}, ["FR"]) == {"nom": "Saint-Denis", "latitude": 48.93, "longitude": 2.36}
+    assert "nom=saint%20denis" in demandes[0]
+    assert lieux.situer({"nom": "Bretagne", "latitude": 48.2, "longitude": -2.9}, ["FR"]) == {"nom": "Bretagne", "latitude": 48.2, "longitude": -2.9}
+    assert lieux.situer({"nom": "Londres", "latitude": 51.5, "longitude": -0.1}, ["GB"]) == {"nom": "Londres", "latitude": 51.5, "longitude": -0.1}
+    assert len(demandes) == 2  # rien n'est demandé pour l'étranger
+
+
+def test_une_position_impossible_est_ignoree(monkeypatch):
+    def panne(url):
+        raise TimeoutError
+    monkeypatch.setattr(lieux, "telecharger", panne)
+    assert lieux.situer({"nom": "Pantin", "latitude": 48.9, "longitude": 2.4}, ["FR"]) == {"nom": "Pantin", "latitude": 48.9, "longitude": 2.4}
+    for nom, latitude, longitude in ((" ", 48, 2), ("Pantin", 0, 0), ("Lima", 120, 10), ("Lima", 10, 200)):
+        assert lieux.situer({"nom": nom, "latitude": latitude, "longitude": longitude}, ["FR"]) is None
+
+
+def test_la_fiche_porte_sa_position():
+    londres = {"nom": "Londres", "latitude": 51.5, "longitude": -0.1}
+    client = FausseIa(fiches={"a": fiche("a", lieux=["GB"], endroit=londres)})
+    e = edition.preparer(client, FaussePresse(), [tete("a", {"CL": 90}), tete("b", {"CL": 9})], JOUR, MAINTENANT)
+    assert [f["position"] for f in json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["fiches"]] == [londres, None]
 
 
 def test_fichiers_pour_l_application():

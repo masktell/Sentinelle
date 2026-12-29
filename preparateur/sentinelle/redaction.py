@@ -9,7 +9,7 @@ from datetime import date
 
 from .articles import Article, Photo
 from .ia import ErreurIA, Ia
-from .tendances import FRANCE, Sujet, cle, hors_france, par_habitant, total
+from .tendances import FRANCE, Sujet, cle, hors_france, par_internaute, total
 from .youtube import Video
 
 CATEGORIES = ("politique", "international", "economie", "societe", "faits_divers", "sport", "culture", "sciences", "sante", "tech", "meteo")
@@ -40,7 +40,7 @@ SCHEMA_GROUPES = _objet(
 )
 SCHEMA_FICHE = _objet(
     actualite={"type": "boolean"}, raison=TEXTE, categorie={"type": "string", "enum": list(CATEGORIES)}, titre=TEXTE,
-    lieux={"type": "array", "items": TEXTE}, en_bref=TEXTE, pourquoi=TEXTE, article={"type": "array", "items": TEXTE}, sources_utilisees=ENTIERS, video={"type": "integer"},
+    lieux={"type": "array", "items": TEXTE}, endroit=_objet(nom=TEXTE, latitude={"type": "number"}, longitude={"type": "number"}), en_bref=TEXTE, pourquoi=TEXTE, article={"type": "array", "items": TEXTE}, sources_utilisees=ENTIERS, video={"type": "integer"},
     illustration=TEXTE,
 )
 SCHEMA_PHOTO = _objet(images={"type": "array", "items": _objet(numero={"type": "integer"}, montre=TEXTE, convient={"type": "boolean"})}, choix={"type": "integer"})
@@ -65,8 +65,8 @@ class Evenement:
         return total(self.volumes)
 
     @property
-    def par_habitant(self) -> float:
-        return par_habitant(self.tete)
+    def par_internaute(self) -> float:
+        return par_internaute(self.tete)
 
     @property
     def france(self) -> int:
@@ -74,9 +74,9 @@ class Evenement:
 
     @property
     def foyers(self) -> list[str]:
-        """Pays étrangers où le sujet pèse le plus, par habitant."""
+        """Pays étrangers où le sujet pèse le plus, par internaute."""
         volumes = hors_france(self.tete) or hors_france(self.volumes)
-        return sorted(volumes, key=lambda p: -par_habitant({p: volumes[p]}))
+        return sorted(volumes, key=lambda p: -par_internaute({p: volumes[p]}))
 
     def ajouter(self, autre: Evenement | Sujet) -> None:
         for cumul, volumes in ((self.volumes, autre.volumes), (self.tete, autre.tete)):
@@ -207,6 +207,10 @@ textes vides. Dans le doute, vrai.
 - raison : en moins de quinze mots, pourquoi vrai ou faux.
 - lieux : les pays où le fait se passe, ou qu'il concerne directement, le principal d'abord : un à trois codes ISO à deux \
 lettres (US, UA, CD). Ce n'est pas forcément là où les gens l'ont cherché. Liste vide si aucun pays ne s'impose.
+- endroit : la ville où le fait se passe, pour le placer sur une carte, dans le premier pays de `lieux`. nom : la ville seule, en \
+français (Pantin, Londres), à défaut la région ou l'île ; sans quartier ni pays. latitude et longitude : ses coordonnées en degrés \
+décimaux, négatives au sud et à l'ouest. Un match : la ville du stade. Si les articles ne donnent pas de lieu, ou si le fait \
+concerne tout un pays (loi, impôts, élection, sondage, sortie de film), nom vide et 0 pour les deux nombres.
 - titre : dit le fait lui-même, en moins de 90 caractères, sans suspense.
 - en_bref : une ou deux phrases, l'essentiel, compréhensible sans rien lire d'autre.
 - pourquoi : une ou deux phrases sur ce qui a déclenché l'intérêt. Ne répète pas en_bref.
