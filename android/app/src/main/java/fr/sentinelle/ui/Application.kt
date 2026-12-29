@@ -354,7 +354,7 @@ private fun Pastille(marque: Marque, modifier: Modifier, taille: Int) = Text(
     fontSize = taille.sp, lineHeight = (taille * 1.3f).sp, fontWeight = FontWeight.Bold, color = Color.White,
 )
 
-/** Genre et chiffre de Google en France ; pour le monde, où l'événement se passe, puis en dessous les recherches par internaute. */
+/** Genre et chiffre de Google en France ; pour le monde, où l'événement se passe, puis en dessous les recherches faites à l'étranger. */
 @Composable
 private fun Repere(fiche: Fiche, rubrique: Rubrique, lu: Boolean = false) {
     val genre = genre(fiche.categorie)
@@ -369,8 +369,8 @@ private fun Repere(fiche: Fiche, rubrique: Rubrique, lu: Boolean = false) {
             Text(genre.nom, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = genre.couleur)
             if (precision.isNotEmpty()) Text(precision, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        val ratio = if (monde) fiche.ratio() else ""
-        if (ratio.isNotEmpty()) Text(ratio, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val ampleur = if (monde) fiche.ampleur() else ""
+        if (ampleur.isNotEmpty()) Text(ampleur, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -96,7 +96,9 @@ data class Fiche(
     @SerialName("volume_monde") val volumeMonde: Int = 0,
     /** Donné par Baidu pour la Chine : ce n'est pas un nombre de recherches. */
     @SerialName("score_baidu") val scoreBaidu: Int = 0,
-    /** Recherches par million d'internautes, additionnées sur tous les pays étrangers : l'ordre de « Monde ». */
+    /** Recherches faites hors de France et du pays où l'événement se passe : l'ordre de « Monde ». */
+    @SerialName("recherches_etranger") val recherchesEtranger: Int = 0,
+    /** Recherches par million d'internautes, dans le journal du 28 décembre 2026. */
     @SerialName("ratio_internautes") val ratioInternautes: Double = 0.0,
     /** La même chose par million d'habitants, dans les journaux d'avant le 28 décembre 2026. */
     @SerialName("ratio_monde") val ratioMonde: Double = 0.0,
@@ -121,8 +123,10 @@ data class Fiche(
         return listOfNotNull(google(volumeMonde).takeIf { volumeMonde > 0 }, baidu).joinToString(" · ")
     }
 
-    /** « 12 480 recherches / million d’hab. » ; vide si le journal ne le donne pas. */
-    fun ratio(): String {
+    /** « 2,4 M de recherches à l’étranger », ou l'unité d'un ancien journal ; vide si le journal ne donne rien. */
+    fun ampleur(): String {
+        if (recherchesEtranger >= 1_000_000) return "%.1f M de recherches à l’étranger".format(Locale.FRENCH, recherchesEtranger / 1e6).replace(",0 M", " M")
+        if (recherchesEtranger > 0) return "${milliers(recherchesEtranger)} recherches à l’étranger"
         val (ratio, base) = if (ratioInternautes > 0) ratioInternautes to "d’internautes" else ratioMonde to "d’hab."
         if (ratio <= 0) return ""
         val nombre = if (ratio < 10) "%.1f".format(Locale.FRENCH, ratio) else milliers(ratio.roundToInt())

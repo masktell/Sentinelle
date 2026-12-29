@@ -275,7 +275,7 @@ class EcransTest {
     }
 
     @Test
-    fun `une fiche du monde dit ou elle se passe, et en dessous les recherches par habitant`() {
+    fun `une fiche du monde dit ou elle se passe, et en dessous les recherches faites a l etranger`() {
         val fiche = exemple.fiches.first().copy(image = null, lieux = listOf("RU", "UA"), pays = List(59) { "BR" }, volumeMonde = 232_600, ratioMonde = 12_480.4)
         var montree by mutableStateOf(fiche)
         ecran.setContent { ThemeSentinelle { EcranFiche(montree, Rubrique.MONDE, LocalDate.of(2026, 12, 26)) {} } }
@@ -286,6 +286,10 @@ class EcransTest {
         ecran.onNodeWithText("1,8 recherches / million d’hab.").assertIsDisplayed()
         montree = fiche.copy(ratioInternautes = 15_000.2)
         ecran.onNodeWithText("15\u202F000 recherches / million d’internautes").assertIsDisplayed()
+        montree = fiche.copy(recherchesEtranger = 232_400)
+        ecran.onNodeWithText("232\u202F400 recherches à l’étranger").assertIsDisplayed()
+        assertEquals("2,4 M de recherches à l’étranger", fiche.copy(recherchesEtranger = 2_410_000).ampleur())
+        assertEquals("3 M de recherches à l’étranger", fiche.copy(recherchesEtranger = 3_000_000).ampleur())
         montree = fiche.copy(ratioMonde = 0.0) // ancien journal
         ecran.onNodeWithText("recherches / million", substring = true).assertDoesNotExist()
         assertEquals("Google : 232\u202F600+", fiche.chiffres(Rubrique.MONDE))
