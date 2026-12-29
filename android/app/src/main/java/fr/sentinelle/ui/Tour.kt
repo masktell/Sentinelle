@@ -1,7 +1,11 @@
 package fr.sentinelle.ui
 
-/** Quel sujet la carte montre : chacun à son tour, le moins récemment montré d'abord. `places` : ceux qui ont un point. */
-internal class Tour(private val places: List<Boolean>, depart: Int = -1) {
+/**
+ * Quel sujet la carte montre : chacun à son tour, le moins récemment montré d'abord.
+ *
+ * `places` : ceux qui ont un point. `groupes` : l'ordre de passage, du plus petit au plus grand ; par défaut, ceux qui ont un point d'abord.
+ */
+internal class Tour(private val places: List<Boolean>, depart: Int = -1, private val groupes: List<Int> = places.map { if (it) 0 else 1 }) {
     /** −1 : aucun. */
     var montre = depart
         private set
@@ -15,7 +19,7 @@ internal class Tour(private val places: List<Boolean>, depart: Int = -1) {
     fun avancer(maintenant: Long, visible: (Int) -> Boolean): Int {
         val possibles = places.indices.filter { !places[it] || visible(it) }
         if (montre in possibles && (maintenant < fin || possibles.size == 1)) return montre
-        val suivant = possibles.filter { it != montre }.minWithOrNull(compareBy({ derniers[it] }, { !places[it] }, { it }))
+        val suivant = possibles.filter { it != montre }.minWithOrNull(compareBy({ derniers[it] }, { groupes[it] }, { it }))
         return montrer(suivant ?: -1, maintenant + DUREE)
     }
 

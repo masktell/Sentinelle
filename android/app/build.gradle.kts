@@ -11,12 +11,14 @@ android {
         applicationId = "fr.sentinelle"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.18"
+        versionCode = 19
+        versionName = "0.19"
     }
     // Toujours la même clé, sinon le téléphone refuse la mise à jour. Elle reste sur le PC.
     buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
     buildFeatures { compose = true }
+    // Les tuiles du globe se lisent une à une, directement dans l'APK.
+    androidResources { noCompress += "tuiles" }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

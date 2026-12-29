@@ -23,16 +23,6 @@ private const val MARGE_ZONE = 1.0
 /** `assets/pays.json`, fabriqué par `outils/images-terre.py`. */
 fun lirePays(texte: String): Map<String, Zone> = FORMAT.decodeFromString<Map<String, List<Double>>>(texte).mapValues { Zone(it.value) }
 
-/** Les bornes de l'image de la France ; les mêmes que dans `outils/images-terre.py`. */
-object CadreFrance {
-    const val OUEST = -9.0
-    const val SUD = 36.0
-    const val EST = 13.0
-    const val NORD = 57.0
-
-    operator fun contains(p: Point) = p.latitude in SUD..NORD && p.longitude in OUEST..EST
-}
-
 /** Ce que la carte dit d'un sujet. Sans `point`, la pop-up s'affiche seule. */
 data class Endroit(val nom: String, val point: Point?)
 
@@ -46,6 +36,6 @@ fun endroit(fiche: Fiche, rubrique: Rubrique, pays: Map<String, Zone>): Endroit 
         code == null -> "Sans lieu précis"
         else -> nomPays(code)
     }
-    val point = ville?.let { Point(it.latitude, it.longitude) }
-    return Endroit(nom, if (france) point?.takeIf { it in CadreFrance } else point ?: zone?.centre)
+    // Sur la carte de France, un sujet qui concerne tout le pays n'a pas de point.
+    return Endroit(nom, ville?.let { Point(it.latitude, it.longitude) } ?: zone?.centre?.takeIf { !france || code != "FR" })
 }

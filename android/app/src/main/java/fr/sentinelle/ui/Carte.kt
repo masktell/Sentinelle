@@ -1,6 +1,5 @@
 package fr.sentinelle.ui
 
-import android.graphics.BitmapFactory
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -29,7 +28,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
@@ -43,26 +41,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import fr.sentinelle.R
-import fr.sentinelle.donnees.CadreFrance
 import fr.sentinelle.donnees.Endroit
 import fr.sentinelle.donnees.Fiche
 import fr.sentinelle.donnees.Point
@@ -73,19 +65,22 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** Degrés par seconde : un tour en 72 secondes. */
 private const val ROTATION = 5f
 /** Millisecondes sans toucher le globe avant qu'il reparte seul. */
 private const val PAUSE = 3_000L
-private const val ZOOM_MAX = 4f
+/** Par rapport à la France entière : au-delà, l'image se brouille. La même limite partout. */
+private const val ZOOM_MAX = 2.2f
+/** Millisecondes sans toucher la carte de France avant que la vue suive de nouveau les sujets. */
+private const val RETOUR = 10_000L
+/** Secondes que dure un trajet. */
+private const val VOL = 1.8f
 /** Plus près du bord du globe, un point se lit mal. */
 private const val FACE = 0.25f
 private val FORME_BULLE = RoundedCornerShape(16.dp)
 
-/** Où en est la carte ; retrouvé au retour d'une fiche. Globe : `x`, `y` = longitude et latitude de face. France : décalage du centre, en largeurs d'image. */
+/** Où en est la carte ; retrouvé au retour d'une fiche. `x`, `y` : longitude et latitude de face. */
 internal class Regard(x: Float, y: Float, zoom: Float = 1f, montre: Int = -1) {
     var x by mutableFloatStateOf(x)
     var y by mutableFloatStateOf(y)
@@ -98,28 +93,29 @@ internal class Regard(x: Float, y: Float, zoom: Float = 1f, montre: Int = -1) {
     }
 }
 
-/** Les sujets sur le globe (« Monde ») ou sur la carte de France, avec une pop-up à la fois. */
+/** Les sujets sur le globe, avec une pop-up à la fois. « Monde » : la Terre entière, qui tourne. « France » : la vue reste sur la France et ne s'en éloigne que pour un sujet qui se passe ailleurs. */
 @Composable
-internal fun Carte(fiches: List<Fiche>, rubrique: Rubrique, onFiche: (Int) -> Unit) {
+internal fun Carte(fiches: List<Fiche>, rubrique: Rubrique, onFiche: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
     val contexte = LocalContext.current
     val pays = remember { lirePays(contexte.assets.open("pays.json").bufferedReader().use { it.readText() }) }
     val endroits = remember(fiches, rubrique) { fiches.map { endroit(it, rubrique, pays) } }
-    if (rubrique == Rubrique.MONDE) CarteMonde(fiches, endroits, onFiche) else CarteFrance(fiches, endroits, onFiche)
-}
-
-@Composable
-private fun CarteMonde(fiches: List<Fiche>, endroits: List<Endroit>, onFiche: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-    val premier = endroits.firstNotNullOfOrNull { it.point }
-    val regard = rememberSaveable(saver = Regard.Garde) { Regard(premier?.longitude?.toFloat() ?: 0f, 18f) }
-    val contexte = LocalContext.current
-    val anime = remember { Settings.Global.getFloat(contexte.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }
+    val points = remember(endroits) { endroits.map { it.point } }
+    val france = rubrique == Rubrique.FRANCE
     val taille = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
     val rayon = min(taille.width, taille.height) * 0.46f
-    val points = endroits.map { it.point }
+    /** L'agrandissement où la France tient juste à l'écran. */
+    val zoomFrance = min(taille.width / LARGEUR_FRANCE, taille.height / HAUTEUR_FRANCE) * 0.94f / rayon
+    /** Là où la carte s'ouvre. */
+    val accueil = remember(taille, endroits) {
+        if (france) Vue(FRANCE.longitude.toFloat(), FRANCE.latitude.toFloat(), zoomFrance)
+        else Vue(points.firstNotNullOfOrNull { it }?.longitude?.toFloat() ?: 0f, 18f, 1f)
+    }
+    val regard = rememberSaveable(saver = Regard.Garde) { Regard(accueil.longitude, accueil.latitude, accueil.zoom) }
+    val anime = remember { Settings.Global.getFloat(contexte.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }
     /** Le point à l'écran, s'il est sur la face visible. */
-    fun aEcran(i: Int): Offset? {
-        val p = projeter(points[i] ?: return null, regard.x, regard.y)
-        val r = rayon * regard.zoom
+    fun aEcran(i: Int, longitude: Float = regard.x, latitude: Float = regard.y, zoom: Float = regard.zoom): Offset? {
+        val p = projeter(points[i] ?: return null, longitude, latitude)
+        val r = rayon * zoom
         return Offset(taille.width / 2 + p.x * r, taille.height / 2 - p.y * r).takeIf { p.z > FACE && it.dans(taille) }
     }
     fun tourner(dx: Float, dy: Float) {
@@ -127,35 +123,50 @@ private fun CarteMonde(fiches: List<Fiche>, endroits: List<Endroit>, onFiche: (I
         regard.x = tour(regard.x - dx * degres)
         regard.y = (regard.y + dy * degres).coerceIn(-80f, 80f)
     }
-    var elan by remember { mutableStateOf(Offset.Zero) }
+    /** En France, d'où regarder chaque sujet ; ceux qui se passent ailleurs viennent en dernier, pour ne quitter la France qu'une fois par tour. */
+    val vues = remember(accueil, points) {
+        points.indices.map { i ->
+            if (points[i] == null || aEcran(i, accueil.longitude, accueil.latitude, accueil.zoom) != null) accueil else reculer(FRANCE, points[i]!!, accueil.zoom)
+        }
+    }
+    val groupes = points.indices.map { i -> if (points[i] == null) 1 else if (france && vues[i] != accueil) 2 else 0 }
+    val zoomMax = zoomFrance * ZOOM_MAX
+    val elan = remember { mutableStateOf(Offset.Zero) }
+    val vol = remember(vues) { Vol() }
     CarteAnimee(
-        fiches, endroits, regard, taille, "Globe des actualités", ::aEcran, onFiche,
+        fiches, endroits, groupes, regard, taille, if (france) "Carte de France des actualités" else "Globe des actualités", { aEcran(it) },
+        // En France, la vue va chercher le sujet ; une fois déplacée par le lecteur, elle ne montre que ce qui est à l'écran.
+        montrable = { i, repos -> france && repos > RETOUR || aEcran(i) != null }, onFiche,
         onGeste = { deplacement, zoom, vitesse ->
-            regard.zoom = (regard.zoom * zoom).coerceIn(1f, ZOOM_MAX)
+            regard.zoom = (regard.zoom * zoom).coerceIn(1f, zoomMax)
             tourner(deplacement.x, deplacement.y)
-            elan = vitesse
+            elan.value = vitesse
         },
         onImage = { secondes, repos, enMain ->
-            if (!enMain && elan != Offset.Zero) {
-                tourner(elan.x * secondes, elan.y * secondes)
-                elan *= exp(-3f * secondes)
-                if (elan.getDistance() < 20f) elan = Offset.Zero
+            if (!enMain && elan.value != Offset.Zero) {
+                tourner(elan.value.x * secondes, elan.value.y * secondes)
+                elan.value *= exp(-3f * secondes)
+                if (elan.value.getDistance() < 20f) elan.value = Offset.Zero
             }
-            // La Terre tourne vers l'est : les pays défilent de gauche à droite.
-            if (anime && !enMain && repos > PAUSE) regard.x = tour(regard.x - ROTATION / regard.zoom * secondes)
+            if (france) {
+                if (repos <= RETOUR) vol.but = null
+                else vues.getOrNull(regard.montre)?.let { vol.avancer(regard, it, if (anime) secondes else VOL) }
+            } else if (anime && !enMain && repos > PAUSE) {
+                // La Terre tourne vers l'est : les pays défilent de gauche à droite.
+                regard.x = tour(regard.x - ROTATION / regard.zoom * secondes)
+            }
         },
     ) {
         val sombre = LocalSombre.current
         val fond = MaterialTheme.colorScheme.background
         val couleurs = fiches.map { genre(it.categorie).surClair }
         val dp = LocalDensity.current.density
+        val terre = if (sombre) R.drawable.terre_nuit else R.drawable.terre_jour
+        val tuiles = if (sombre) "terre_nuit.tuiles" else "terre_jour.tuiles"
         key(sombre) {
-            AndroidView(
-                { VueGlobe(it, if (sombre) R.drawable.terre_nuit else R.drawable.terre_jour, floatArrayOf(fond.red, fond.green, fond.blue), sombre) },
-                Modifier.fillMaxSize(),
-            ) { vue ->
+            AndroidView({ VueGlobe(it, terre, tuiles, R.drawable.france.takeIf { france }, floatArrayOf(fond.red, fond.green, fond.blue), sombre) }, Modifier.fillMaxSize()) { vue ->
                 val r = rayon * regard.zoom
-                vue.montrer(Scene(regard.x, regard.y, r, points.mapIndexedNotNull { i, point ->
+                vue.montrer(Scene(regard.x, regard.y, r, regard.zoom, points.mapIndexedNotNull { i, point ->
                     val p = projeter(point ?: return@mapIndexedNotNull null, regard.x, regard.y)
                     Repere3D(p.x * r, p.y * r, p.z, couleurs[i].red, couleurs[i].green, couleurs[i].blue, dp * if (i == regard.montre) 10 else 7)
                 }))
@@ -164,95 +175,51 @@ private fun CarteMonde(fiches: List<Fiche>, endroits: List<Endroit>, onFiche: (I
     }
 }
 
-@Composable
-private fun CarteFrance(fiches: List<Fiche>, endroits: List<Endroit>, onFiche: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-    val regard = rememberSaveable(saver = Regard.Garde) { Regard(0f, 0f) }
-    val taille = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
-    // La France entière tient à l'écran, et l'image le couvre toujours.
-    val base = remember(taille) {
-        max(min(taille.width * 0.94f / LARGEUR_FRANCE, taille.height * 0.94f / (HAUTEUR_FRANCE * PROPORTION)), max(taille.width, taille.height / PROPORTION))
-    }
-    fun image() = Size(base * regard.zoom, base * regard.zoom * PROPORTION)
-    /** Le coin de l'image, qui ne laisse jamais de vide autour d'elle. */
-    fun coin(): Offset {
-        val i = image()
-        return Offset(
-            (taille.width / 2 - (CENTRE_FRANCE.x + regard.x) * i.width).coerceIn(taille.width - i.width, 0f),
-            (taille.height / 2 - (CENTRE_FRANCE.y + regard.y) * i.height).coerceIn(taille.height - i.height, 0f),
-        )
-    }
-    fun aEcran(i: Int): Offset? {
-        val p = surFrance(endroits[i].point ?: return null)
-        val image = image()
-        return (coin() + Offset(p.x * image.width, p.y * image.height)).takeIf { it.dans(taille) }
-    }
-    CarteAnimee(
-        fiches, endroits, regard, taille, "Carte de France des actualités", ::aEcran, onFiche,
-        onGeste = { deplacement, zoom, _ ->
-            regard.zoom = (regard.zoom * zoom).coerceIn(1f, ZOOM_MAX)
-            val i = image()
-            val c = coin() + deplacement
-            // Le bord atteint, le regard s'arrête avec l'image.
-            regard.x = (taille.width / 2 - c.x.coerceIn(taille.width - i.width, 0f)) / i.width - CENTRE_FRANCE.x
-            regard.y = (taille.height / 2 - c.y.coerceIn(taille.height - i.height, 0f)) / i.height - CENTRE_FRANCE.y
-        },
-        onImage = { _, _, _ -> },
-    ) {
-        val image = imageFrance(LocalSombre.current)
-        val couleurs = fiches.map { genre(it.categorie).surClair }
-        Canvas(Modifier.fillMaxSize()) {
-            val c = coin()
-            val i = image()
-            if (image != null) drawImage(image, dstOffset = IntOffset(c.x.roundToInt(), c.y.roundToInt()), dstSize = IntSize(i.width.roundToInt(), i.height.roundToInt()))
-            for (n in fiches.indices.sortedBy { it == regard.montre }) {
-                val p = aEcran(n) ?: continue
-                val r = (if (n == regard.montre) 10 else 7).dp.toPx()
-                drawCircle(Color.Black.copy(alpha = 0.3f), r * 1.3f, p)
-                drawCircle(Color.White, r, p)
-                drawCircle(couleurs[n], r * 0.72f, p)
-            }
+/** Le centre de la France, puis sa largeur et sa hauteur quand le rayon du globe vaut 1. */
+private val FRANCE = Point(46.4, 2.2)
+private const val LARGEUR_FRANCE = 0.182f
+private const val HAUTEUR_FRANCE = 0.178f
+
+/** Le trajet de la vue d'un sujet à l'autre. */
+private class Vol {
+    var but: Vue? = null
+    private var depart = Vue(0f, 0f, 1f)
+    private var avance = 1f
+
+    fun avancer(regard: Regard, vers: Vue, secondes: Float) {
+        if (but != vers) {
+            depart = Vue(regard.x, regard.y, regard.zoom)
+            but = vers
+            avance = if (depart == vers) 1f else 0f
         }
+        if (avance >= 1f) return
+        avance = min(1f, avance + secondes / VOL)
+        val v = if (avance == 1f) vers else trajet(depart, vers, avance)
+        regard.x = v.longitude
+        regard.y = v.latitude
+        regard.zoom = v.zoom
     }
-}
-
-/** L'image de la France, en largeurs et hauteurs d'image. */
-private const val PROPORTION = 3607f / 2600
-private val CENTRE_FRANCE = surFrance(Point(46.4, 2.2))
-private val LARGEUR_FRANCE = surFrance(Point(46.0, 9.7)).x - surFrance(Point(46.0, -5.3)).x
-private val HAUTEUR_FRANCE = surFrance(Point(41.2, 2.0)).y - surFrance(Point(51.3, 2.0)).y
-
-private fun surFrance(p: Point) = Offset(
-    ((p.longitude - CadreFrance.OUEST) / (CadreFrance.EST - CadreFrance.OUEST)).toFloat(),
-    ((CadreFrance.NORD - p.latitude) / (CadreFrance.NORD - CadreFrance.SUD)).toFloat(),
-)
-
-@Composable
-private fun imageFrance(sombre: Boolean): ImageBitmap? {
-    val ressources = LocalResources.current
-    val image by produceState<ImageBitmap?>(null, sombre) {
-        value = withContext(Dispatchers.IO) {
-            BitmapFactory.decodeResource(ressources, if (sombre) R.drawable.france_nuit else R.drawable.france_jour, BitmapFactory.Options().apply { inScaled = false }).asImageBitmap()
-        }
-    }
-    return image
 }
 
 private fun Offset.dans(taille: Size) = x in 0f..taille.width && y in 0f..taille.height
 
 /**
- * Les gestes, le défilement des sujets et la pop-up, communs aux deux cartes.
+ * Les gestes, le défilement des sujets et la pop-up, communs à « France » et à « Monde ».
  *
- * `aEcran` : la place d'un sujet, ou rien s'il est hors de vue. `onGeste` : déplacement, agrandissement, vitesse en pixels par seconde.
+ * `groupes` : l'ordre de passage des sujets. `aEcran` : la place d'un sujet, ou rien s'il est hors de vue. `montrable` : s'il peut être montré,
+ * selon les millisecondes depuis le dernier toucher. `onGeste` : déplacement, agrandissement, vitesse en pixels par seconde.
  * `onImage`, à chaque image : secondes écoulées, millisecondes depuis le dernier toucher, doigt posé ou non.
  */
 @Composable
 private fun CarteAnimee(
-    fiches: List<Fiche>, endroits: List<Endroit>, regard: Regard, taille: Size, description: String, aEcran: (Int) -> Offset?, onFiche: (Int) -> Unit,
+    fiches: List<Fiche>, endroits: List<Endroit>, groupes: List<Int>, regard: Regard, taille: Size, description: String, aEcran: (Int) -> Offset?,
+    montrable: (Int, Long) -> Boolean, onFiche: (Int) -> Unit,
     onGeste: (Offset, Float, Offset) -> Unit, onImage: (Float, Long, Boolean) -> Unit, dessin: @Composable () -> Unit,
 ) {
-    val tour = remember(endroits) { Tour(endroits.map { it.point != null }, regard.montre).also { t -> regard.montre = t.avancer(0) { aEcran(it) != null } } }
+    val tour = remember(endroits) { Tour(endroits.map { it.point != null }, regard.montre, groupes).also { t -> regard.montre = t.avancer(0) { montrable(it, Long.MAX_VALUE) } } }
     val doigt = remember { Doigt() }
     val place by rememberUpdatedState(aEcran)
+    val peut by rememberUpdatedState(montrable)
     val geste by rememberUpdatedState(onGeste)
     val image by rememberUpdatedState(onImage)
     LaunchedEffect(tour) {
@@ -263,8 +230,9 @@ private fun CarteAnimee(
             avant = maintenant
             doigt.horloge += ecoule
             if (doigt.pose) doigt.dernier = doigt.horloge
-            image(ecoule / 1000f, if (doigt.dernier < 0) Long.MAX_VALUE else doigt.horloge - doigt.dernier, doigt.pose)
-            regard.montre = tour.avancer(doigt.horloge) { place(it) != null }
+            val repos = if (doigt.dernier < 0) Long.MAX_VALUE else doigt.horloge - doigt.dernier
+            image(ecoule / 1000f, repos, doigt.pose)
+            regard.montre = tour.avancer(doigt.horloge) { peut(it, repos) }
         }
     }
     val portee = with(LocalDensity.current) { 28.dp.toPx() }
@@ -304,7 +272,7 @@ private class Doigt {
     var dernier = -1L
 }
 
-/** La pop-up d'un sujet, au-dessus de son point, ou au-dessous s'il est trop haut ; en bas de l'écran sans point. */
+/** La pop-up d'un sujet, au-dessus de son point, ou au-dessous s'il est trop haut ; en bas de l'écran sans point. Invisible tant que la vue n'a pas rejoint son point. */
 @Composable
 private fun Bulle(fiche: Fiche, endroit: Endroit, taille: Size, point: () -> Offset?, onClic: () -> Unit) {
     val apparition = remember { Animatable(0f) }
@@ -329,6 +297,7 @@ private fun Bulle(fiche: Fiche, endroit: Endroit, taille: Size, point: () -> Off
                 val bulle = mesurable.measure(contraintes.copy(minWidth = 0, minHeight = 0, maxWidth = min(contraintes.maxWidth - 2 * marge, 300.dp.roundToPx())))
                 layout(taille.width.roundToInt(), taille.height.roundToInt()) {
                     val p = point()
+                    if (p == null && endroit.point != null) return@layout
                     val bas = taille.height - bulle.height - marge
                     val x = ((p?.x ?: (taille.width / 2)) - bulle.width / 2f).coerceIn(marge.toFloat(), max(marge.toFloat(), taille.width - bulle.width - marge))
                     val y = when {

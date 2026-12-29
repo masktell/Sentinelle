@@ -34,9 +34,17 @@ import fr.sentinelle.ui.Reglages
 import fr.sentinelle.ui.TailleTexte
 import fr.sentinelle.ui.ThemeSentinelle
 import fr.sentinelle.ui.Tour
+import fr.sentinelle.ui.Tuiles
+import fr.sentinelle.ui.Vue
+import fr.sentinelle.ui.deprojeter
+import fr.sentinelle.ui.ecart
 import fr.sentinelle.ui.projeter
+import fr.sentinelle.ui.reculer
 import fr.sentinelle.ui.tour
+import fr.sentinelle.ui.trajet
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -126,8 +134,8 @@ class CarteTest {
         val londres = Position("Londres", 51.5, -0.1)
         assertEquals(Endroit("Pantin", Point(48.9, 2.41)), lieu(Rubrique.FRANCE, pantin, "FR"))
         assertEquals(Endroit("France", null), lieu(Rubrique.FRANCE, null, "FR"))
-        assertEquals(Endroit("États-Unis", null), lieu(Rubrique.FRANCE, null, "US"))
-        assertEquals(Endroit("Saint-Denis", null), lieu(Rubrique.FRANCE, Position("Saint-Denis", -20.88, 55.45), "FR")) // La Réunion
+        assertEquals(Endroit("États-Unis", pays.getValue("US").centre), lieu(Rubrique.FRANCE, null, "US"))
+        assertEquals(Endroit("Saint-Denis", Point(-20.88, 55.45)), lieu(Rubrique.FRANCE, Position("Saint-Denis", -20.88, 55.45), "FR")) // La Réunion
         assertEquals(Endroit("Londres, Royaume-Uni", Point(51.5, -0.1)), lieu(Rubrique.MONDE, londres, "GB", "US"))
         assertEquals(Endroit("États-Unis", pays.getValue("US").centre), lieu(Rubrique.MONDE, londres, "US")) // hors du pays
         assertEquals(Endroit("Miami, États-Unis", Point(25.8, -80.2)), lieu(Rubrique.MONDE, Position("Miami", 25.8, -80.2), "US"))
@@ -158,6 +166,74 @@ class CarteTest {
         assertEquals(2, tour.avancer(2 * Tour.DUREE - 1, tous))
         assertEquals(-1, Tour(listOf(true)).avancer(0) { false })
         assertEquals(-1, Tour(emptyList()).avancer(0, tous))
+    }
+
+    @Test
+    fun `les sujets de l'etranger passent apres ceux de France`() {
+        val tour = Tour(listOf(true, false, true, true), groupes = listOf(2, 1, 0, 2)) // Cuba, impôts, Pantin, Finlande
+        assertEquals(listOf(2, 1, 0, 3, 2), (0..4).map { tour.avancer(it * Tour.DUREE) { true } })
+    }
+
+    @Test
+    fun `la vue recule assez pour montrer un sujet lointain et la France`() {
+        val france = Point(46.4, 2.2)
+        for (lieu in listOf(Point(53.5, 9.9), Point(23.1, -82.4), Point(35.7, 139.7), Point(-41.3, 174.8), Point(-20.9, 55.4))) {
+            val vue = reculer(france, lieu, 11f)
+            assertTrue(vue.zoom in 1f..11f)
+            val vu = projeter(lieu, vue.longitude, vue.latitude)
+            assertTrue("$lieu", vu.z > 0.5f && hypot(vu.x, vu.y) * vue.zoom < 0.95f)
+            val depart = projeter(france, vue.longitude, vue.latitude)
+            if (ecart(france, lieu) < 100) assertTrue("France, $lieu", depart.z > 0.5f && hypot(depart.x, depart.y) * vue.zoom < 0.95f)
+        }
+    }
+
+    @Test
+    fun `le trajet part et arrive au bon endroit, par le plus court chemin`() {
+        val (depart, but) = Vue(170f, 10f, 8f) to Vue(-170f, 10f, 1f)
+        fun proche(a: Vue, b: Vue) { assertEquals(a.longitude, b.longitude, 0.05f); assertEquals(a.latitude, b.latitude, 0.05f); assertEquals(a.zoom, b.zoom, 0.01f) }
+        proche(depart, trajet(depart, but, 0f))
+        proche(but, trajet(depart, but, 1f))
+        assertEquals(180f, abs(trajet(depart, but, 0.65f).longitude), 0.5f) // à mi-chemin, par le Pacifique
+        assertEquals(8f, trajet(but, depart, 1f).zoom, 0.01f)
+        proche(Vue(2f, 46f, 3f), trajet(Vue(2f, 46f, 3f), Vue(2f, 46f, 3f), 0.4f))
+    }
+
+    @Test
+    fun `la planete est aussi nette partout`() {
+        // Largeur d'écran 1080 : globe entier, puis France à l'écran, puis agrandissement maximal.
+        assertEquals(listOf(-1, 2, 2), listOf(497f, 5_600f, 12_300f).map(Tuiles::niveauPour))
+        for (lieu in listOf(Point(46.4, 2.2), Point(41.9, -87.6), Point(-33.9, 151.2), Point(64.1, -21.9), Point(-18.0, 179.9))) {
+            val vues = Tuiles.visibles(lieu.longitude.toFloat(), lieu.latitude.toFloat(), 5_600f, 1080, 1560, 48)
+            assertEquals(Tuiles.sous(lieu, 2), vues.first()) // le centre d'abord
+            assertTrue("$lieu : ${vues.size}", vues.size in 6..47)
+            assertTrue(vues.all { Tuiles.niveau(it) == 2 })
+        }
+        assertTrue(Tuiles.visibles(0f, 80f, 5_600f, 1080, 1560, 48).size <= 48)
+    }
+
+    @Test
+    fun `chaque tuile est a sa place dans le fichier`() {
+        assertEquals(2 * (64 + 256 + 1024), Tuiles.NOMBRE)
+        assertEquals(0, Tuiles.sous(Point(90.0, -180.0), 0))
+        assertEquals(Tuiles.NOMBRE - 1, Tuiles.sous(Point(-90.0, 180.0), 2))
+        assertEquals(8..11 to (32..35), Tuiles.cases(Tuiles.sous(Point(44.0, 1.0), 0)))
+        val fichiers = File("src/main/assets").listFiles { f -> f.extension == "tuiles" }!!
+        assertEquals(2, fichiers.size)
+        for (f in fichiers) f.inputStream().use { flux ->
+            val places = java.io.DataInputStream(flux.buffered()).let { d -> IntArray(Tuiles.NOMBRE + 1) { d.readInt() } }
+            assertEquals(f.length(), places.last().toLong())
+            assertTrue(places.toList().zipWithNext().all { (a, b) -> a < b })
+        }
+    }
+
+    @Test
+    fun `un point de l'ecran redonne le meme lieu`() {
+        for (p in listOf(Point(48.9, 2.4), Point(-33.9, 151.2), Point(10.0, -179.5))) {
+            val vu = projeter(p, p.longitude.toFloat() + 12f, 20f)
+            val lu = deprojeter(vu.x, vu.y, p.longitude.toFloat() + 12f, 20f)!!
+            assertEquals(p.latitude, lu.latitude, 0.05); assertEquals(p.longitude, lu.longitude, 0.05)
+        }
+        assertNull(deprojeter(0.9f, 0.9f, 0f, 0f))
     }
 
     @Test
