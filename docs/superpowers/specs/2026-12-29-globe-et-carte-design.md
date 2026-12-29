@@ -14,6 +14,7 @@ Voir d'un coup d'œil où se passe chaque actualité. « Monde » s'ouvre sur le
 - **Sans lieu précis** : la pop-up s'affiche sans point, avec « France » ou « Sans lieu précis » ; sur « Monde », quand aucun point n'est en vue.
 - Si les animations du téléphone sont coupées, le globe ne tourne pas seul.
 - L'image a la même finesse partout sur la planète, et la même limite d'agrandissement.
+- Le globe occupe tout l'écran ; les bandeaux du haut et du bas sont translucides, autant que la lecture du texte le permet.
 - Tout fonctionne sans réseau, sauf les photos.
 
 ## Lieu d'un sujet

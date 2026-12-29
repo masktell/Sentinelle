@@ -35,7 +35,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -51,6 +50,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -93,9 +93,11 @@ internal class Regard(x: Float, y: Float, zoom: Float = 1f, montre: Int = -1) {
     }
 }
 
-/** Les sujets sur le globe, avec une pop-up à la fois. « Monde » : la Terre entière, qui tourne. « France » : la vue reste sur la France et ne s'en éloigne que pour un sujet qui se passe ailleurs. */
+/** `debord` : pixels dont le globe dépasse en haut et en bas, derrière les bandeaux. Les sujets et les pop-ups restent entre les bandeaux.
+ *
+ * Les sujets sur le globe, avec une pop-up à la fois. « Monde » : la Terre entière, qui tourne. « France » : la vue reste sur la France et ne s'en éloigne que pour un sujet qui se passe ailleurs. */
 @Composable
-internal fun Carte(fiches: List<Fiche>, rubrique: Rubrique, onFiche: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+internal fun Carte(fiches: List<Fiche>, rubrique: Rubrique, debord: Int, onFiche: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val contexte = LocalContext.current
     val pays = remember { lirePays(contexte.assets.open("pays.json").bufferedReader().use { it.readText() }) }
     val endroits = remember(fiches, rubrique) { fiches.map { endroit(it, rubrique, pays) } }
@@ -164,7 +166,12 @@ internal fun Carte(fiches: List<Fiche>, rubrique: Rubrique, onFiche: (Int) -> Un
         val terre = if (sombre) R.drawable.terre_nuit else R.drawable.terre_jour
         val tuiles = if (sombre) "terre_nuit.tuiles" else "terre_jour.tuiles"
         key(sombre) {
-            AndroidView({ VueGlobe(it, terre, tuiles, R.drawable.france.takeIf { france }, floatArrayOf(fond.red, fond.green, fond.blue), sombre) }, Modifier.fillMaxSize()) { vue ->
+            AndroidView({ VueGlobe(it, terre, tuiles, R.drawable.france.takeIf { france }, floatArrayOf(fond.red, fond.green, fond.blue), sombre) }, Modifier.layout { mesurable, contraintes ->
+                // Autant en haut qu'en bas : le centre du globe reste celui de la carte.
+                val hauteur = contraintes.maxHeight + 2 * debord
+                val vue = mesurable.measure(Constraints.fixed(contraintes.maxWidth, hauteur))
+                layout(contraintes.maxWidth, contraintes.maxHeight) { vue.place(0, -debord) }
+            }) { vue ->
                 val r = rayon * regard.zoom
                 vue.montrer(Scene(regard.x, regard.y, r, regard.zoom, points.mapIndexedNotNull { i, point ->
                     val p = projeter(point ?: return@mapIndexedNotNull null, regard.x, regard.y)

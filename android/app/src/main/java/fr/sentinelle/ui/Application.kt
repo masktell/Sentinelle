@@ -12,14 +12,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -37,9 +41,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -48,6 +54,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -64,9 +71,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -74,12 +84,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import fr.sentinelle.donnees.Article
@@ -92,6 +104,8 @@ import fr.sentinelle.donnees.dateLongue
 import fr.sentinelle.donnees.nomPays
 import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 private val FORME = RoundedCornerShape(16.dp)
 private val FORME_VIGNETTE = RoundedCornerShape(12.dp)
@@ -129,8 +143,10 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null, carte
     val place = etat.jours.indexOf(journal?.jour)
     val article = ouvert ?: journal?.liste(rubrique)?.getOrNull(rang)?.let { Article(journal.jour, rubrique, it) }
 
-    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
+    // Le globe passe sous les barres du téléphone ; les bandeaux posent alors eux-mêmes leurs marges.
+    val pleinEcran = carte && !favoris && !reglages && !recherche && article == null && !journal?.liste(rubrique).isNullOrEmpty()
+    Box(Modifier.fillMaxSize().then(if (pleinEcran) Modifier else Modifier.safeDrawingPadding()), contentAlignment = Alignment.TopCenter) {
+        Box(if (pleinEcran) Modifier.fillMaxSize() else Modifier.widthIn(max = 720.dp).fillMaxSize()) {
             when {
                 reglages -> {
                     BackHandler { reglages = false }
@@ -184,53 +200,66 @@ fun EcranListe(
     repere: Int, onRepere: () -> Unit, onCarte: (Boolean) -> Unit, onRubrique: (Rubrique) -> Unit, onFavoris: () -> Unit, onRecherche: () -> Unit, onArticle: (Article) -> Unit,
     onAvant: (() -> Unit)?, onApres: (() -> Unit)?, onCalendrier: () -> Unit, onFiche: (Int) -> Unit, onActualiser: () -> Unit, onReglages: () -> Unit,
 ) = Column(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (favoris) Text(
-            "Mes favoris", Modifier.weight(1f).semantics { heading() },
-            fontSize = 23.sp, lineHeight = 28.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
-        ) else Text(
-            journal?.let { "${dateLongue(it.jour)} ▾" } ?: "Sentinelle",
-            Modifier.weight(1f).then(if (journal == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Ouvrir le calendrier", onClick = onCalendrier))
-                .heightIn(min = 48.dp).wrapContentHeight().semantics { heading(); if (journal != null) contentDescription = dateLongue(journal.jour) },
-            autoSize = TextAutoSize.StepBased(15.sp, 23.sp, 0.5.sp), maxLines = 1,
-            lineHeight = 28.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
-        )
-        BoutonIcone(Icones.Rechercher, "Rechercher", onRecherche)
-        if (etat.chargement) CircularProgressIndicator(Modifier.padding(12.dp).size(22.dp), strokeWidth = 2.dp)
-        else if (!etat.exemple) BoutonIcone(Icones.Actualiser, "Actualiser", onActualiser)
-        BoutonIcone(Icones.Reglages, "Réglages", onReglages)
-    }
     val fiches = journal?.liste(rubrique).orEmpty()
-    if (!favoris && journal != null) Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        val lus = fiches.count { Article(journal.jour, rubrique, it).cle in etat.lus }
-        Text(
-            when {
-                fiches.isEmpty() -> ""
-                lus == fiches.size -> "Tout est lu"
-                else -> (if (fiches.size == 1) "1 article" else "${fiches.size} articles") + if (lus == 0) "" else " · $lus lu" + if (lus > 1) "s" else ""
-            },
-            Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (fiches.isNotEmpty()) TextButton({ onCarte(!carte) }, Modifier.heightIn(min = 48.dp)) {
-            Icon(if (carte) Icones.Liste else Icones.Carte, null, Modifier.size(20.dp))
-            Text(if (carte) "Voir la liste" else "Voir la carte", Modifier.padding(start = 6.dp), fontSize = 14.sp)
-        }
-        if (onAvant != null || onApres != null) {
-            BoutonIcone(Icones.Precedent, "Jour précédent", onAvant)
-            BoutonIcone(Icones.Suivant, "Jour suivant", onApres)
+    val globe = carte && !favoris && fiches.isNotEmpty()
+    // Sur le globe, les bandeaux sont un voile : la Terre se voit au travers.
+    val fond = MaterialTheme.colorScheme.background.copy(alpha = if (globe) voile(LocalSombre.current) else 1f)
+    val discret = if (globe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val texte = if (globe) LocalTextStyle.current.copy(shadow = Shadow(MaterialTheme.colorScheme.background, blurRadius = 12f)) else LocalTextStyle.current
+    var debord by remember { mutableIntStateOf(0) }
+    Column(Modifier.zIndex(1f).background(fond).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+        CompositionLocalProvider(LocalTextStyle provides texte, LocalContentColor provides if (globe) MaterialTheme.colorScheme.primary else LocalContentColor.current) {
+            Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (favoris) Text(
+                    "Mes favoris", Modifier.weight(1f).semantics { heading() },
+                    fontSize = 23.sp, lineHeight = 28.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                ) else Text(
+                    journal?.let { "${dateLongue(it.jour)} ▾" } ?: "Sentinelle",
+                    Modifier.weight(1f).then(if (journal == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Ouvrir le calendrier", onClick = onCalendrier))
+                        .heightIn(min = 48.dp).wrapContentHeight().semantics { heading(); if (journal != null) contentDescription = dateLongue(journal.jour) },
+                    autoSize = TextAutoSize.StepBased(15.sp, 23.sp, 0.5.sp), maxLines = 1,
+                    lineHeight = 28.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                )
+                BoutonIcone(Icones.Rechercher, "Rechercher", onRecherche)
+                if (etat.chargement) CircularProgressIndicator(Modifier.padding(12.dp).size(22.dp), strokeWidth = 2.dp)
+                else if (!etat.exemple) BoutonIcone(Icones.Actualiser, "Actualiser", onActualiser)
+                BoutonIcone(Icones.Reglages, "Réglages", onReglages)
+            }
+            if (!favoris && journal != null) Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                val lus = fiches.count { Article(journal.jour, rubrique, it).cle in etat.lus }
+                Text(
+                    when {
+                        fiches.isEmpty() -> ""
+                        lus == fiches.size -> "Tout est lu"
+                        else -> (if (fiches.size == 1) "1 article" else "${fiches.size} articles") + if (lus == 0) "" else " · $lus lu" + if (lus > 1) "s" else ""
+                    },
+                    Modifier.weight(1f), fontSize = 14.sp, color = discret,
+                )
+                if (fiches.isNotEmpty()) TextButton({ onCarte(!carte) }, Modifier.heightIn(min = 48.dp)) {
+                    Icon(if (carte) Icones.Liste else Icones.Carte, null, Modifier.size(20.dp))
+                    Text(if (carte) "Voir la liste" else "Voir la carte", Modifier.padding(start = 6.dp), fontSize = 14.sp)
+                }
+                if (onAvant != null || onApres != null) {
+                    BoutonIcone(Icones.Precedent, "Jour précédent", onAvant)
+                    BoutonIcone(Icones.Suivant, "Jour suivant", onApres)
+                }
+            }
+            if (nouvelleVersion != null) BandeauVersion(nouvelleVersion)
+            val message = etat.message ?: if (etat.exemple) "Journal d’exemple. Ajoutez le lien de votre dossier pCloud dans les réglages." else null
+            for (texte in listOfNotNull(etat.alerte, message)) Text(
+                texte, Modifier.padding(horizontal = MARGE, vertical = 6.dp).fillMaxWidth().panneau().padding(16.dp, 12.dp),
+                style = MaterialTheme.typography.bodyMedium, color = ambre(),
+            )
         }
     }
-    if (nouvelleVersion != null) BandeauVersion(nouvelleVersion)
-    val message = etat.message ?: if (etat.exemple) "Journal d’exemple. Ajoutez le lien de votre dossier pCloud dans les réglages." else null
-    for (texte in listOfNotNull(etat.alerte, message)) Text(
-        texte, Modifier.padding(horizontal = MARGE, vertical = 6.dp).fillMaxWidth().panneau().padding(16.dp, 12.dp),
-        style = MaterialTheme.typography.bodyMedium, color = ambre(),
-    )
     if (favoris) Box(Modifier.weight(1f).fillMaxWidth()) {
         if (etat.favoris.isEmpty()) Text(
             "Touchez l’étoile d’un article pour le retrouver ici.", Modifier.align(Alignment.Center).padding(MARGE), color = MaterialTheme.colorScheme.onSurfaceVariant,
         ) else listes.SaveableStateProvider("favoris") { ListeArticles(etat.favoris, etat.lus, onArticle) }
-    } else Box(Modifier.weight(1f)) {
+    } else Box(Modifier.weight(1f).onPlaced {
+        val haut = it.positionInParent().y.roundToInt()
+        debord = max(haut, (it.parentLayoutCoordinates?.size?.height ?: 0) - haut - it.size.height)
+    }) {
         if (journal == null) Text(
             when {
                 etat.chargement -> "Le journal arrive…"
@@ -244,7 +273,7 @@ fun EcranListe(
         )
         // Une position par jour et par rubrique : on retrouve sa place en revenant d'une fiche.
         if (fiches.isNotEmpty() && carte) listes.SaveableStateProvider("${journal?.jour} $rubrique carte") {
-            Carte(fiches, rubrique, onFiche)
+            Carte(fiches, rubrique, debord, onFiche)
         } else if (fiches.isNotEmpty()) listes.SaveableStateProvider("${journal?.jour} $rubrique") {
             val position = rememberLazyListState()
             LaunchedEffect(Unit) { if (repere >= 0) { position.scrollToItem(repere); onRepere() } }
@@ -260,18 +289,21 @@ fun EcranListe(
             }
         }
     }
-    HorizontalDivider()
-    // Les marges de l'écran sont déjà posées par `Application`.
-    NavigationBar(containerColor = MaterialTheme.colorScheme.background, windowInsets = WindowInsets(0)) {
-        Destination("France", Icones.Drapeau, !favoris && rubrique == Rubrique.FRANCE) { onRubrique(Rubrique.FRANCE) }
-        Destination("Monde", Icones.Globe, !favoris && rubrique == Rubrique.MONDE) { onRubrique(Rubrique.MONDE) }
-        Destination("Favoris", if (favoris) Icones.EtoilePleine else Icones.EtoileVide, favoris, onFavoris)
+    if (!globe) HorizontalDivider()
+    // Hors du globe, `Application` a déjà posé les marges de l'écran : elles valent zéro ici.
+    NavigationBar(Modifier.zIndex(1f), containerColor = fond, windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)) {
+        Destination("France", Icones.Drapeau, !favoris && rubrique == Rubrique.FRANCE, discret, texte) { onRubrique(Rubrique.FRANCE) }
+        Destination("Monde", Icones.Globe, !favoris && rubrique == Rubrique.MONDE, discret, texte) { onRubrique(Rubrique.MONDE) }
+        Destination("Favoris", if (favoris) Icones.EtoilePleine else Icones.EtoileVide, favoris, discret, texte, onFavoris)
     }
 }
 
 @Composable
-private fun RowScope.Destination(nom: String, icone: ImageVector, choisie: Boolean, onClic: () -> Unit) =
-    NavigationBarItem(choisie, onClic, { Icon(icone, null) }, label = { Text(nom, maxLines = 1) })
+private fun RowScope.Destination(nom: String, icone: ImageVector, choisie: Boolean, discret: Color, texte: TextStyle, onClic: () -> Unit) =
+    NavigationBarItem(
+        choisie, onClic, { Icon(icone, null) }, label = { Text(nom, maxLines = 1, style = LocalTextStyle.current.copy(shadow = texte.shadow)) },
+        colors = NavigationBarItemDefaults.colors(unselectedIconColor = discret, unselectedTextColor = discret),
+    )
 
 private fun Rubrique.autre() = if (this == Rubrique.FRANCE) Rubrique.MONDE else Rubrique.FRANCE
 

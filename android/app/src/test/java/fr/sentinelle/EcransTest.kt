@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -71,6 +72,7 @@ import fr.sentinelle.ui.ThemeSentinelle
 import fr.sentinelle.ui.clientPhotos
 import fr.sentinelle.ui.estSombre
 import fr.sentinelle.ui.lecteurIntegre
+import fr.sentinelle.ui.voile
 import java.io.File
 import java.net.URL
 import java.time.LocalDate
@@ -239,6 +241,11 @@ class EcransTest {
             Triple(SOMBRE, AMBRE_SOMBRE, Genre.entries.map { it.surSombre }), Triple(CLAIR, AMBRE_CLAIR, Genre.entries.map { it.surClair }),
         )) for (texte in genres + ambre + couleurs.primary + couleurs.onSurface + couleurs.onSurfaceVariant) for (fond in listOf(couleurs.background, couleurs.surfaceContainer)) {
             assertTrue("$texte sur $fond : ${rapport(texte, fond)}", rapport(texte, fond) >= 4.5)
+        }
+        // Les bandeaux posés sur le globe : 99,9 % de la Terre de nuit est plus sombre que ce gris, et rien n'est plus sombre que cet océan de jour.
+        for ((couleurs, sombre, terre) in listOf(Triple(SOMBRE, true, Color(0xFF8C8C8C)), Triple(CLAIR, false, Color(0xFF000308)))) {
+            val fond = couleurs.background.copy(alpha = voile(sombre)).compositeOver(terre)
+            assertTrue("bandeau, sombre=$sombre : ${rapport(couleurs.primary, fond)}", rapport(couleurs.primary, fond) >= 4.5)
         }
     }
 

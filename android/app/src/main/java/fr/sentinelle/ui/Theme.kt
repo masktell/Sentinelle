@@ -50,6 +50,12 @@ fun Apparence.estSombre(): Boolean = when (this) {
     Apparence.TELEPHONE -> isSystemInDarkTheme()
 }
 
+/**
+ * Opacité des bandeaux posés sur le globe : la plus faible qui garde le texte à 4,5 pour 1 sur les images de la Terre.
+ * La nuit, seules les plus grandes villes sont trop claires ; un halo entoure le texte. Le jour, les océans sont sombres.
+ */
+internal fun voile(sombre: Boolean) = if (sombre) 0.25f else 0.5f
+
 internal val LocalSombre = staticCompositionLocalOf { true }
 
 /** Avertissements et étoile des favoris. */
