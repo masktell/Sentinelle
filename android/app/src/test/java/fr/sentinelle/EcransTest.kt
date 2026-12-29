@@ -110,7 +110,7 @@ class EcransTest {
 
     private fun ouvrir(dossier: Dossier = FauxDossier(emptyMap()), nouvelleVersion: String? = null) {
         val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), Lectures(File(temporaire.root, "lus.json")), reglages, { exemple }, { dossier }, Dispatchers.Unconfined)
-        ecran.setContent { ThemeSentinelle { Application(modele, nouvelleVersion) } }
+        ecran.setContent { ThemeSentinelle { Application(modele, nouvelleVersion, carteDefaut = false) } }
     }
 
     /** Aucun accès au réseau pendant les tests ; les vraies photos sont chargées seulement pour les captures. */
@@ -217,7 +217,7 @@ class EcransTest {
         val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), Lectures(File(temporaire.root, "lus.json")), reglages, { exemple }, { FauxDossier(emptyMap()) }, Dispatchers.Unconfined)
         ecran.setContent {
             val etat by modele.etat.collectAsState()
-            ThemeSentinelle(etat.apparence.estSombre(), etat.taille) { Application(modele) }
+            ThemeSentinelle(etat.apparence.estSombre(), etat.taille) { Application(modele, carteDefaut = false) }
         }
         ecran.onNodeWithContentDescription("Réglages").performClick()
         ecran.onNodeWithText("Clair").performClick()
@@ -284,6 +284,8 @@ class EcransTest {
         ecran.onNodeWithText("Google :", substring = true).assertDoesNotExist()
         montree = fiche.copy(ratioMonde = 1.77)
         ecran.onNodeWithText("1,8 recherches / million d’hab.").assertIsDisplayed()
+        montree = fiche.copy(ratioInternautes = 15_000.2)
+        ecran.onNodeWithText("15\u202F000 recherches / million d’internautes").assertIsDisplayed()
         montree = fiche.copy(ratioMonde = 0.0) // ancien journal
         ecran.onNodeWithText("recherches / million", substring = true).assertDoesNotExist()
         assertEquals("Google : 232\u202F600+", fiche.chiffres(Rubrique.MONDE))
@@ -302,7 +304,7 @@ class EcransTest {
         reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
         var source = dossier("2026-12-23")
         val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), Lectures(File(temporaire.root, "lus.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
-        ecran.setContent { ThemeSentinelle { Application(modele) } }
+        ecran.setContent { ThemeSentinelle { Application(modele, carteDefaut = false) } }
         ecran.onNodeWithText("Favoris").performClick()
         ecran.onNodeWithText("Touchez l’étoile", substring = true).assertIsDisplayed()
         ecran.onNodeWithText("France").performClick()
@@ -490,7 +492,7 @@ class EcransTest {
         val echec = mapOf("index-20261226T020000Z.json" to """{$jours,"alerte":{"raison":"credit","jours":["2026-12-25","2026-12-24"]}}""", nom to journal("2026-12-23", "Ancien"))
         var source = FauxDossier(echec)
         val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), Lectures(File(temporaire.root, "lus.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
-        ecran.setContent { ThemeSentinelle { Application(modele) } }
+        ecran.setContent { ThemeSentinelle { Application(modele, carteDefaut = false) } }
         val alerte = "Crédit Claude épuisé : rechargez-le. Les 2 journaux manquants seront préparés aux prochains passages du robot."
         ecran.onNodeWithText(alerte).assertIsDisplayed()
         ecran.onNodeWithText("Ancien").assertIsDisplayed()
@@ -504,7 +506,7 @@ class EcransTest {
         reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
         val source = FauxDossier(mapOf("index-20261226T020000Z.json" to """{"version":1,"jours":[],"alerte":{"raison":"$raison","jours":["2026-12-25"]}}"""))
         val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), Lectures(File(temporaire.root, "lus.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
-        ecran.setContent { ThemeSentinelle { Application(modele) } }
+        ecran.setContent { ThemeSentinelle { Application(modele, carteDefaut = false) } }
         ecran.onNodeWithText(texte).assertIsDisplayed()
     }
 
@@ -532,7 +534,7 @@ class EcransTest {
         reglages.lien = "https://e.pcloud.link/publink/show?code=abc"
         var source = dossier("2026-12-23")
         val modele = JournalViewModel(Kiosque(File(temporaire.root, "j")), Favoris(File(temporaire.root, "favoris.json")), Lectures(File(temporaire.root, "lus.json")), reglages, { exemple }, { source }, Dispatchers.Unconfined)
-        ecran.setContent { ThemeSentinelle { Application(modele) } }
+        ecran.setContent { ThemeSentinelle { Application(modele, carteDefaut = false) } }
         ecran.onNodeWithText("Journal du 2026-12-23").performClick()
         source = dossier("2026-12-23", "2026-12-24")
         ecran.runOnIdle { modele.actualiser() }

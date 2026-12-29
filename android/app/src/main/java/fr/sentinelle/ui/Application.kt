@@ -46,6 +46,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -105,9 +106,11 @@ private val NOUVEAU = Color(0xFF2563EB)
 private val CADRAGE = BiasAlignment(0f, -0.4f)
 
 @Composable
-fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
+fun Application(modele: JournalViewModel, nouvelleVersion: String? = null, carteDefaut: Boolean = true) {
     val etat by modele.etat.collectAsStateWithLifecycle()
     var rubrique by rememberSaveable { mutableStateOf(Rubrique.FRANCE) }
+    /** La carte ou la liste, pour « France » comme pour « Monde ». */
+    var carte by rememberSaveable { mutableStateOf(carteDefaut) }
     var rang by rememberSaveable { mutableIntStateOf(-1) }
     var reglages by rememberSaveable { mutableStateOf(false) }
     var calendrier by rememberSaveable { mutableStateOf(false) }
@@ -158,8 +161,8 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
                     EcranRecherche(demande, etat.resultats, etat.lus, listes, onTexte = { demande = it }, onChercher = modele::chercher, onArticle = { ouvert = it }, onRetour = fermer)
                 }
                 else -> EcranListe(
-                    etat, journal, rubrique, favoris, nouvelleVersion, listes, repere, onRepere = { repere = -1 },
-                    onRubrique = { rubrique = it; favoris = false }, onFavoris = { favoris = true }, onRecherche = { recherche = true }, onArticle = { ouvert = it },
+                    etat, journal, rubrique, carte, favoris, nouvelleVersion, listes, repere, onRepere = { repere = -1 },
+                    onCarte = { carte = it }, onRubrique = { rubrique = it; favoris = false }, onFavoris = { favoris = true }, onRecherche = { recherche = true }, onArticle = { ouvert = it },
                     onAvant = etat.jours.getOrNull(place + 1)?.let { { modele.choisir(it) } },
                     onApres = etat.jours.getOrNull(place - 1)?.let { { modele.choisir(it) } },
                     onCalendrier = { calendrier = true },
@@ -175,8 +178,8 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null) {
 
 @Composable
 fun EcranListe(
-    etat: Etat, journal: Journal?, rubrique: Rubrique, favoris: Boolean, nouvelleVersion: String?, listes: SaveableStateHolder,
-    repere: Int, onRepere: () -> Unit, onRubrique: (Rubrique) -> Unit, onFavoris: () -> Unit, onRecherche: () -> Unit, onArticle: (Article) -> Unit,
+    etat: Etat, journal: Journal?, rubrique: Rubrique, carte: Boolean, favoris: Boolean, nouvelleVersion: String?, listes: SaveableStateHolder,
+    repere: Int, onRepere: () -> Unit, onCarte: (Boolean) -> Unit, onRubrique: (Rubrique) -> Unit, onFavoris: () -> Unit, onRecherche: () -> Unit, onArticle: (Article) -> Unit,
     onAvant: (() -> Unit)?, onApres: (() -> Unit)?, onCalendrier: () -> Unit, onFiche: (Int) -> Unit, onActualiser: () -> Unit, onReglages: () -> Unit,
 ) = Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -206,6 +209,10 @@ fun EcranListe(
             },
             Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (fiches.isNotEmpty()) TextButton({ onCarte(!carte) }, Modifier.heightIn(min = 48.dp)) {
+            Icon(if (carte) Icones.Liste else Icones.Carte, null, Modifier.size(20.dp))
+            Text(if (carte) "Voir la liste" else "Voir la carte", Modifier.padding(start = 6.dp), fontSize = 14.sp)
+        }
         if (onAvant != null || onApres != null) {
             BoutonIcone(Icones.Precedent, "Jour précédent", onAvant)
             BoutonIcone(Icones.Suivant, "Jour suivant", onApres)
@@ -234,7 +241,9 @@ fun EcranListe(
             "Aucun sujet ce jour-là.", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         // Une position par jour et par rubrique : on retrouve sa place en revenant d'une fiche.
-        if (fiches.isNotEmpty()) listes.SaveableStateProvider("${journal?.jour} $rubrique") {
+        if (fiches.isNotEmpty() && carte) listes.SaveableStateProvider("${journal?.jour} $rubrique carte") {
+            Carte(fiches, rubrique, onFiche)
+        } else if (fiches.isNotEmpty()) listes.SaveableStateProvider("${journal?.jour} $rubrique") {
             val position = rememberLazyListState()
             LaunchedEffect(Unit) { if (repere >= 0) { position.scrollToItem(repere); onRepere() } }
             LazyColumn(Modifier.fillMaxSize(), position, contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -343,7 +352,7 @@ private fun Pastille(marque: Marque, modifier: Modifier, taille: Int) = Text(
     fontSize = taille.sp, lineHeight = (taille * 1.3f).sp, fontWeight = FontWeight.Bold, color = Color.White,
 )
 
-/** Genre et chiffre de Google en France ; pour le monde, où l'événement se passe, puis en dessous les recherches par habitant. */
+/** Genre et chiffre de Google en France ; pour le monde, où l'événement se passe, puis en dessous les recherches par internaute. */
 @Composable
 private fun Repere(fiche: Fiche, rubrique: Rubrique, lu: Boolean = false) {
     val genre = genre(fiche.categorie)
@@ -365,7 +374,7 @@ private fun Repere(fiche: Fiche, rubrique: Rubrique, lu: Boolean = false) {
 
 /** La photo du sujet. Sans photo ou sans réseau, un fond à la couleur du genre ; un ▶ annonce une vidéo. */
 @Composable
-private fun Photo(fiche: Fiche, modifier: Modifier, lecture: Dp?) = Box(
+internal fun Photo(fiche: Fiche, modifier: Modifier, lecture: Dp?) = Box(
     modifier.background(genre(fiche.categorie).couleur.copy(alpha = 0.22f).compositeOver(MaterialTheme.colorScheme.surfaceContainer)),
     contentAlignment = Alignment.Center,
 ) {

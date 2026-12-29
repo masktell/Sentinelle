@@ -7,7 +7,8 @@ Un robot relève les recherches Google les plus fréquentes de la veille, lit la
 ## Dans l'application
 
 - **France** : les 10 sujets les plus cherchés en France.
-- **Monde** : les 10 sujets les plus cherchés par habitant hors de France, tous pays additionnés, sans ceux de la liste France. Un petit pays y pèse autant qu'un grand. Chaque carte indique où l'événement se passe et le nombre de recherches par million d'habitants, du plus grand au plus petit.
+- **Monde** : les 10 sujets les plus cherchés par internaute hors de France, tous pays additionnés, sans ceux de la liste France. Un petit pays, ou un pays où peu de gens ont Internet, y pèse autant qu'un autre. Chaque carte indique où l'événement se passe et le nombre de recherches par million d'internautes, du plus grand au plus petit.
+- **Globe et carte** : « Monde » s'ouvre sur une Terre en 3D qui tourne seule et suit le doigt, « France » sur une carte. De jour en mode clair, de nuit avec les lumières des villes en mode sombre. Une pop-up présente chaque sujet à l'endroit où il se passe ; la toucher ouvre l'article. Le bouton « Voir la liste » affiche les sujets l'un sous l'autre.
 - **Évolution** : un nouvel article porte une pastille « New » bleue ; un article déjà présent la veille, une pastille avec les places gagnées (+2, en vert) ou perdues (−1, en rouge). La fiche l'explique en toutes lettres. France et Monde sont comptés à part.
 - **Une fiche** : une photo, le fait en bref, pourquoi on en parle, un article de deux minutes, parfois une vidéo d'une minute au plus à regarder sur place, et les sources à ouvrir.
 - **Lecture suivie** : le retour, l'étoile et la place dans la liste (« France · 3 sur 10 ») restent à l'écran. En bas d'une fiche, « Article suivant » mène au sujet d'après, jusqu'à la fin de la liste.

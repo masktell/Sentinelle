@@ -50,7 +50,7 @@ fun Apparence.estSombre(): Boolean = when (this) {
     Apparence.TELEPHONE -> isSystemInDarkTheme()
 }
 
-private val LocalSombre = staticCompositionLocalOf { true }
+internal val LocalSombre = staticCompositionLocalOf { true }
 
 /** Avertissements et étoile des favoris. */
 internal val AMBRE_SOMBRE = Color(0xFFFFC46B)

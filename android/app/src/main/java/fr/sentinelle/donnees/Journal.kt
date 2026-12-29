@@ -88,13 +88,17 @@ data class Fiche(
     val recherches: List<String> = emptyList(),
     /** Où l'événement se passe. */
     val lieux: List<String> = emptyList(),
+    /** La ville, quand il y en a une. Absent des anciens journaux. */
+    val position: Position? = null,
     /** Où il a été cherché, du plus au moins. */
     val pays: List<String> = emptyList(),
     @SerialName("volume_france") val volumeFrance: Int = 0,
     @SerialName("volume_monde") val volumeMonde: Int = 0,
     /** Donné par Baidu pour la Chine : ce n'est pas un nombre de recherches. */
     @SerialName("score_baidu") val scoreBaidu: Int = 0,
-    /** Recherches par million d'habitants, additionnées sur tous les pays étrangers : l'ordre de « Monde ». Absent des anciens journaux. */
+    /** Recherches par million d'internautes, additionnées sur tous les pays étrangers : l'ordre de « Monde ». */
+    @SerialName("ratio_internautes") val ratioInternautes: Double = 0.0,
+    /** La même chose par million d'habitants, dans les journaux d'avant le 28 décembre 2026. */
     @SerialName("ratio_monde") val ratioMonde: Double = 0.0,
     @SerialName("courbe_france") val courbeFrance: Courbe? = null,
     @SerialName("courbe_monde") val courbeMonde: Courbe? = null,
@@ -119,9 +123,10 @@ data class Fiche(
 
     /** « 12 480 recherches / million d’hab. » ; vide si le journal ne le donne pas. */
     fun ratio(): String {
-        if (ratioMonde <= 0) return ""
-        val nombre = if (ratioMonde < 10) "%.1f".format(Locale.FRENCH, ratioMonde) else milliers(ratioMonde.roundToInt())
-        return "$nombre recherches / million d’hab."
+        val (ratio, base) = if (ratioInternautes > 0) ratioInternautes to "d’internautes" else ratioMonde to "d’hab."
+        if (ratio <= 0) return ""
+        val nombre = if (ratio < 10) "%.1f".format(Locale.FRENCH, ratio) else milliers(ratio.roundToInt())
+        return "$nombre recherches / million $base"
     }
 
     /** Environ 240 mots par minute, la vitesse moyenne d'un adulte ; jamais moins d'une minute. */
