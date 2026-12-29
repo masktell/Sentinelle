@@ -140,12 +140,12 @@ def lire_json(texte: str, schema: dict) -> dict:
     return valeur
 
 
-_TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int}
+_TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int, "number": float}
 
 
 def respecte(valeur, schema: dict) -> bool:
     """Types, clés et valeurs permises, pour les seules formes de schéma employées ici."""
-    if type(valeur) is not _TYPES[schema["type"]]:
+    if type(valeur) is not _TYPES[schema["type"]] and not (schema["type"] == "number" and type(valeur) is int):
         return False
     if schema["type"] == "object":
         proprietes = schema["properties"]

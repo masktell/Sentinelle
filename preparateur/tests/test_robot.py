@@ -706,6 +706,15 @@ def test_la_fiche_dit_ou_le_fait_se_passe_et_non_ou_il_est_cherche():
     assert f["pays"] == ["CL", "PE"]
 
 
+def test_les_coordonnees_passent_le_controle_des_reponses():
+    for latitude in (48.9, 48, 0):  # l'IA écrit un nombre rond sans virgule
+        reponse = fiche("a", endroit={"nom": "Pantin", "latitude": latitude, "longitude": 2.4})
+        assert ia.lire_json(json.dumps(reponse), redaction.SCHEMA_FICHE) == reponse
+    for fausse in ("48.9", True, None):
+        with pytest.raises(ia.ErreurIA):
+            ia.lire_json(json.dumps(fiche("a", endroit={"nom": "Pantin", "latitude": fausse, "longitude": 2.4})), redaction.SCHEMA_FICHE)
+
+
 def test_une_ville_francaise_prend_sa_position_officielle(monkeypatch):
     communes = [("Saint-Denis", 55.45, -20.88), ("Saint-Denis", 2.36, 48.93), ("Saint-Denis-en-Val", 1.96, 47.87)]
     reponse = json.dumps([{"nom": n, "centre": {"coordinates": [x, y]}} for n, x, y in communes])
