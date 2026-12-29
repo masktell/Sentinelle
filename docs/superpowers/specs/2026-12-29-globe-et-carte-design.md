@@ -10,8 +10,8 @@ Voir d'un coup d'œil où se passe chaque actualité. « France » et « Monde �
 - **France** : le même globe, vu de près, avec le pays mis en valeur. La vue reste sur la France ; pour un sujet qui se passe ailleurs, elle recule jusqu'à montrer le lieu, puis revient. Les sujets étrangers se suivent, pour ne quitter la France qu'une fois par tour. Le doigt déplace, agrandit ou recule jusqu'à la Terre entière.
 - **Points** : un par sujet qui a un lieu, à la couleur de son genre.
 - **Pop-up** : une seule à la fois, reliée à son point : petite photo, lieu, titre, résumé. La toucher ouvre l'article. Toucher un point affiche sa pop-up ; toucher de nouveau des points superposés passe au suivant.
-- **Défilement** : chaque sujet reste au moins six secondes, puis vient le moins récemment montré. Sur le globe, seuls les points de la face visible défilent.
-- **Sans lieu précis** : la pop-up défile sans point, avec « France » ou « Sans lieu précis ».
+- **Sujet montré** : sur « Monde », toujours le plus proche du centre de l'écran, sans attendre ; ceux d'un même endroit alternent toutes les six secondes. Sur « France », chaque sujet passe à son tour, six secondes au moins ; dès que le lecteur déplace la carte, c'est le plus proche du centre. Un point touché reste affiché jusqu'au prochain geste, douze secondes au plus.
+- **Sans lieu précis** : la pop-up s'affiche sans point, avec « France » ou « Sans lieu précis » ; sur « Monde », quand aucun point n'est en vue.
 - Si les animations du téléphone sont coupées, le globe ne tourne pas seul.
 - L'image a la même finesse partout sur la planète, et la même limite d'agrandissement.
 - Tout fonctionne sans réseau, sauf les photos.

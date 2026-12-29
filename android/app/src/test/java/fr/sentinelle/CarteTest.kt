@@ -169,6 +169,30 @@ class CarteTest {
     }
 
     @Test
+    fun `le sujet le plus au centre s'affiche tout de suite`() {
+        val tour = Tour(listOf(true, true, false, true))
+        fun a(instant: Long, vararg distances: Float?) = tour.centrer(instant) { distances[it] }
+        assertEquals(1, a(0, 90f, 40f, null, null))
+        assertEquals(1, a(10, 60f, 65f, null, null)) // presque à égalité : pas de va-et-vient
+        assertEquals(0, a(20, 50f, 75f, null, null)) // sans attendre
+        assertEquals(3, a(30, 50f, 75f, null, 10f))
+        assertEquals(2, a(40, null, null, null, null)) // aucun point en vue
+        assertEquals(1, a(50, null, 200f, null, null))
+        // Au même endroit : à tour de rôle.
+        assertEquals(0, a(100, 20f, 90f, null, 20f))
+        assertEquals(3, a(100 + Tour.DUREE, 20f, 90f, null, 20f))
+        assertEquals(0, a(100 + 2 * Tour.DUREE, 20f, 90f, null, 20f))
+        // Touché : il reste, jusqu'au prochain déplacement ou jusqu'à ce qu'il sorte de l'écran.
+        tour.choisir(1, 20_000)
+        assertEquals(1, a(20_010, 20f, 90f, null, null))
+        tour.liberer()
+        assertEquals(0, a(20_020, 20f, 90f, null, null))
+        tour.choisir(1, 20_030)
+        assertEquals(0, a(20_040, 20f, null, null, null))
+        assertEquals(-1, Tour(emptyList()).centrer(0) { 0f })
+    }
+
+    @Test
     fun `les sujets de l'etranger passent apres ceux de France`() {
         val tour = Tour(listOf(true, false, true, true), groupes = listOf(2, 1, 0, 2)) // Cuba, impôts, Pantin, Finlande
         assertEquals(listOf(2, 1, 0, 3, 2), (0..4).map { tour.avancer(it * Tour.DUREE) { true } })

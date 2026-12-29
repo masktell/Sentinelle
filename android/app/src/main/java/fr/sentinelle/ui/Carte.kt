@@ -134,7 +134,7 @@ internal fun Carte(fiches: List<Fiche>, rubrique: Rubrique, onFiche: (Int) -> Un
     val elan = remember { mutableStateOf(Offset.Zero) }
     val vol = remember(vues) { Vol() }
     CarteAnimee(
-        fiches, endroits, groupes, regard, taille, if (france) "Carte de France des actualités" else "Globe des actualités", { aEcran(it) },
+        fiches, endroits, groupes, !france, regard, taille, if (france) "Carte de France des actualités" else "Globe des actualités", { aEcran(it) },
         // En France, la vue va chercher le sujet ; une fois déplacée par le lecteur, elle ne montre que ce qui est à l'écran.
         montrable = { i, repos -> france && repos > RETOUR || aEcran(i) != null }, onFiche,
         onGeste = { deplacement, zoom, vitesse ->
@@ -206,23 +206,30 @@ private fun Offset.dans(taille: Size) = x in 0f..taille.width && y in 0f..taille
 /**
  * Les gestes, le défilement des sujets et la pop-up, communs à « France » et à « Monde ».
  *
- * `groupes` : l'ordre de passage des sujets. `aEcran` : la place d'un sujet, ou rien s'il est hors de vue. `montrable` : s'il peut être montré,
+ * `groupes` : l'ordre de passage des sujets. `centre` : toujours montrer le sujet le plus au centre ; sinon, seulement après un déplacement par le lecteur.
+ * `aEcran` : la place d'un sujet, ou rien s'il est hors de vue. `montrable` : s'il peut être montré,
  * selon les millisecondes depuis le dernier toucher. `onGeste` : déplacement, agrandissement, vitesse en pixels par seconde.
  * `onImage`, à chaque image : secondes écoulées, millisecondes depuis le dernier toucher, doigt posé ou non.
  */
 @Composable
 private fun CarteAnimee(
-    fiches: List<Fiche>, endroits: List<Endroit>, groupes: List<Int>, regard: Regard, taille: Size, description: String, aEcran: (Int) -> Offset?,
+    fiches: List<Fiche>, endroits: List<Endroit>, groupes: List<Int>, centre: Boolean, regard: Regard, taille: Size, description: String, aEcran: (Int) -> Offset?,
     montrable: (Int, Long) -> Boolean, onFiche: (Int) -> Unit,
     onGeste: (Offset, Float, Offset) -> Unit, onImage: (Float, Long, Boolean) -> Unit, dessin: @Composable () -> Unit,
 ) {
-    val tour = remember(endroits) { Tour(endroits.map { it.point != null }, regard.montre, groupes).also { t -> regard.montre = t.avancer(0) { montrable(it, Long.MAX_VALUE) } } }
+    val densite = LocalDensity.current.density
+    fun distance(ou: Offset?) = ou?.let { (it - Offset(taille.width / 2, taille.height / 2)).getDistance() / densite }
+    val tour = remember(endroits) {
+        Tour(endroits.map { it.point != null }, regard.montre, groupes).also { t ->
+            regard.montre = if (centre) t.centrer(0) { distance(aEcran(it)) } else t.avancer(0) { montrable(it, Long.MAX_VALUE) }
+        }
+    }
     val doigt = remember { Doigt() }
     val place by rememberUpdatedState(aEcran)
     val peut by rememberUpdatedState(montrable)
     val geste by rememberUpdatedState(onGeste)
     val image by rememberUpdatedState(onImage)
-    LaunchedEffect(tour) {
+    LaunchedEffect(tour, taille) {
         var avant = -1L
         while (true) withInfiniteAnimationFrameMillis { maintenant ->
             // Le temps ne compte que carte affichée ; un long arrêt ne fait pas sauter le globe.
@@ -232,7 +239,8 @@ private fun CarteAnimee(
             if (doigt.pose) doigt.dernier = doigt.horloge
             val repos = if (doigt.dernier < 0) Long.MAX_VALUE else doigt.horloge - doigt.dernier
             image(ecoule / 1000f, repos, doigt.pose)
-            regard.montre = tour.avancer(doigt.horloge) { peut(it, repos) }
+            if (repos > RETOUR) doigt.deplace = false
+            regard.montre = if (centre || doigt.deplace) tour.centrer(doigt.horloge) { distance(place(it)) } else tour.avancer(doigt.horloge) { peut(it, repos) }
         }
     }
     val portee = with(LocalDensity.current) { 28.dp.toPx() }
@@ -241,12 +249,14 @@ private fun CarteAnimee(
             .pointerInput(Unit) {
                 awaitPointerEventScope { while (true) doigt.pose = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed } }
             }
-            .pointerInput(Unit) {
+            .pointerInput(tour) {
                 var avant = 0L
                 detectTransformGestures { _, deplacement, zoom, _ ->
                     val instant = System.nanoTime()
                     val secondes = (instant - avant) / 1e9f
                     avant = instant
+                    doigt.deplace = true
+                    tour.liberer()
                     geste(deplacement, zoom, if (zoom == 1f && secondes in 0.001f..0.1f) deplacement / secondes else Offset.Zero)
                 }
             }
@@ -266,6 +276,8 @@ private fun CarteAnimee(
 
 private class Doigt {
     var pose = false
+    /** Le lecteur a déplacé la carte, et l'a touchée il y a peu. */
+    var deplace = false
     /** Millisecondes d'affichage de la carte. */
     var horloge = 0L
     /** Dernier instant où un doigt touchait la carte ; −1 : jamais. */
