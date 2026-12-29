@@ -12,6 +12,7 @@ from pathlib import Path
 
 import anthropic
 
+from . import actualites
 from .articles import Presse
 from .attente import Attente
 from .classements import Classements
@@ -57,10 +58,11 @@ def _secret(nom: str) -> str:
 
 
 def essayer_tendances(jour: date) -> None:
-    """Vérifie, sans dépense, que Google répond à cette machine."""
+    """Vérifie, sans dépense, que Google et la presse répondent à cette machine."""
     tendances = collecter(jour, time.sleep)
     sujets = sorted(reunir(tendances), key=lambda s: -s.total)
     journal.info("%d recherches différentes. Les plus fréquentes : %s.", len(sujets), " ; ".join(s.nom for s in sujets[:15]))
+    actualites.collecter(jour)
 
 
 def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE, recherche: str = "", jours: str = "") -> None:
@@ -177,7 +179,7 @@ def _journal(
 ) -> tuple[str, bytes, dict[str, list[str]]]:
     """(nom, contenu, classement) du journal d'un jour, écrit comme si l'on était au plus tard à la fin du lendemain."""
     lendemain = datetime.combine(jour + timedelta(days=2), datetime.min.time(), PARIS)
-    edition = preparer(ia, presse, reunir(tendances), jour, min(maintenant, lendemain), youtube)
+    edition = preparer(ia, presse, reunir(tendances), jour, min(maintenant, lendemain), youtube, actualites.collecter(jour))
     if not edition.choisis():
         raise ErreurTendances("Aucune fiche n'a pu être écrite.")
     journal.info("Journal du %s : %d fiches France, %d Monde.", jour, len(edition.france()), len(edition.monde()))

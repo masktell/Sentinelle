@@ -4,21 +4,22 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
+from .actualites import integrer, lister, relier
 from .articles import Photo, Presse
 from .baidu import CHINE
 from .ia import ErreurIA, Ia, PlafondAtteint
 from .lieux import situer
-from .redaction import Evenement, choisir_photo, doublons, ecrire, enqueter, piste, regrouper, sans_preuve, suites
+from .redaction import Evenement, choisir_photo, code_pays, doublons, ecrire, enqueter, piste, regrouper, sans_preuve, suites
 from .tendances import FRANCE, Sujet, a_classer, a_classer_monde, hors_france, total
 from .youtube import YouTube
 
 VERSION = 1
 FICHES = 10  # par liste
+FINALISTES = 30  # sujets les plus cherchés par internaute, départagés ensuite par les recherches faites à l'étranger
 TOURS = 8  # une fiche écartée est remplacée au tour suivant
 PARALLELE = 4
 LIEUX = 3  # pays nommés sur une fiche
@@ -38,10 +39,15 @@ class Edition:
         return sorted((e for e in self.evenements if e.france), key=lambda e: -e.france)[:FICHES]
 
     def monde(self) -> list[Evenement]:
-        """Sujets les plus cherchés par internaute à l'étranger, tous pays additionnés, sans ceux de la liste France."""
+        """Les sujets les plus cherchés hors du pays où ils se passent, sans ceux de la liste France.
+
+        Concourent les 30 sujets les plus cherchés par internaute, tous pays additionnés, et l'actualité des pays sans statistiques.
+        """
         deja = {id(e) for e in self.france()}
-        retenus = (e for e in self.evenements if hors_france(e.tete) and id(e) not in deja)
-        return sorted(retenus, key=lambda e: -e.par_internaute)[:FICHES]
+        libres = [e for e in self.evenements if id(e) not in deja]
+        finalistes = sorted((e for e in libres if hors_france(e.tete)), key=lambda e: -e.par_internaute)[:FINALISTES]
+        finalistes += [e for e in libres if e.actualite and e.etranger and all(e is not f for f in finalistes)]
+        return sorted(finalistes, key=lambda e: (-e.etranger, -e.par_internaute))[:FICHES]
 
     def choisis(self) -> list[Evenement]:
         return list({id(e): e for e in self.france() + self.monde()}.values())
@@ -53,12 +59,18 @@ class Edition:
         self.ecartes.append({"nom": e.nom, "volume": e.total, "raison": raison})
 
 
-def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: datetime, youtube: YouTube | None = None) -> Edition:
+def preparer(
+    ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: datetime, youtube: YouTube | None = None,
+    titres: dict[str, list[str]] | None = None,
+) -> Edition:
+    """`titres` : la presse du jour sur les pays sans statistiques de recherche."""
     france = a_classer(tous)
     deja = {id(s) for s in france}
     sujets = france + [s for s in a_classer_monde(tous) if id(s) not in deja]
     soumis = {id(s) for s in sujets}
     evenements, ecartes = regrouper(ia, sujets, jour, [s for s in tous if id(s) not in soumis])
+    if titres:
+        integrer(evenements, relier(ia, lister(ia, titres, jour), tous, jour))
     edition = Edition(evenements, ecartes)
     journal.info("%d recherches réunies en %d événements ; %d pratiques écartées.", len(sujets), len(evenements), len(ecartes))
     for _ in range(TOURS):
@@ -82,6 +94,7 @@ def preparer(ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: 
                 edition.ecarter(e, premiers[id(e)])
             else:
                 edition.fiches[id(e)] = choisie
+                e.pays = next(iter(choisie["lieux"]), e.pays)  # les articles situent le fait mieux que les seuls mots tapés
         _fusionner(ia, edition)
     # Retirer un sujet en ferait monter un autre, sans fiche lui aussi : seuls restent les sujets écrits.
     for e in [e for e in edition.choisis() if id(e) not in edition.fiches]:
@@ -141,8 +154,7 @@ def _illustration(ia: Ia, presse: Presse, fiche: dict) -> Photo | None:
 
 def _lieux(codes: list[str]) -> list[str]:
     """Codes de pays à deux lettres, sans répétition ; le reste est ignoré."""
-    propres = (c.strip().upper() for c in codes)
-    return list(dict.fromkeys("GB" if c == "UK" else c for c in propres if re.fullmatch("[A-Z]{2}", c)))[:LIEUX]
+    return list(dict.fromkeys(filter(None, map(code_pays, codes))))[:LIEUX]
 
 
 def _sans_preuve(ia: Ia, ecrits: list[tuple[Evenement, dict]], jour: date) -> dict[int, str]:
@@ -237,7 +249,7 @@ def fichier_jour(edition: Edition, jour: date, pays_lus: int, maintenant: dateti
             "volume_france": e.france,
             "volume_monde": total(volumes),
             "score_baidu": e.volumes.get(CHINE, 0),
-            "ratio_internautes": round(e.par_internaute, 1),
+            "recherches_etranger": e.etranger,
             "courbe_france": _courbe(e, [FRANCE]),
             "courbe_monde": _courbe(e, e.foyers),
             "pays": sorted(volumes, key=lambda p: (-volumes[p], p)),

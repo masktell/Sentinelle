@@ -122,7 +122,7 @@ class Presse:
 
     def chercher(self, requete: str, langue: str, maintenant: datetime, pays: str = "") -> list[Lien]:
         """Liens récents pour cette recherche, dans l'ordre de Bing ; dans la presse de `pays` s'il est donné."""
-        parametres = {"q": requete, "format": "rss", "setlang": langue, "mkt": f"{langue}-{pays}" if pays else _MARCHES.get(langue, "en-US")}
+        parametres = {"q": requete, "format": "rss", "setlang": langue, "mkt": f"{langue}-{pays}" if pays else MARCHES.get(langue, "en-US")}
         if pays:
             parametres["cc"] = pays
         try:
@@ -229,7 +229,7 @@ class Presse:
         return regles.can_fetch(AGENT, url)
 
 
-_MARCHES = {
+MARCHES = {
     "fr": "fr-FR", "en": "en-US", "es": "es-ES", "pt": "pt-BR", "de": "de-DE", "it": "it-IT", "ja": "ja-JP", "ar": "ar-SA",
     "tr": "tr-TR", "ru": "ru-RU", "pl": "pl-PL", "nl": "nl-NL", "ko": "ko-KR", "id": "id-ID", "hi": "hi-IN", "sv": "sv-SE",
 }

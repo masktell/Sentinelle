@@ -25,7 +25,7 @@ Voir d'un coup d'œil où se passe chaque actualité. « Monde » s'ouvre sur le
 
 ## Classement de « Monde »
 
-Les recherches de chaque pays sont divisées par son nombre d'internautes qui utilisent le moteur lu : habitants × part d'internautes (Union internationale des télécommunications) × part de Google, ou de Baidu en Chine (StatCounter). Une carte affiche « recherches / million d'internautes » ; un ancien journal garde « million d'hab. ».
+Les 30 sujets les plus cherchés par internaute (recherches ÷ (habitants × part d'internautes × part de Google, ou de Baidu en Chine)) et l'actualité des pays sans statistiques sont rangés par nombre de recherches faites hors de France et du pays où l'événement se passe. Une carte affiche « recherches à l'étranger » ; un ancien journal garde son unité. Le détail est dans `docs/technique.md`.
 
 ## Technique
 

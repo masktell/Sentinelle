@@ -23,6 +23,9 @@ Google Trends (page publique de chaque pays, tendances nées la veille) et Baidu
 Regroupement par événement (redaction.py, Claude)
    |  toutes langues réunies, volumes additionnés, recherches pratiques écartées
    v
+Actualité des 72 pays sans statistiques (actualites.py) : titres de Bing Actualités, liste faite par Claude
+   |  chaque actualité reçoit les recherches qu'elle a provoquées dans les 125 autres pays
+   v
 Presse (articles.py) : Bing Actualités donne les liens, le robot lit les articles
    |  5 articles au plus, de sites différents
    v
@@ -36,17 +39,26 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 ## Les règles
 
-**Classement.** France : volume de recherches en France. Monde : recherches par internaute faites hors de France. Pour chaque pays étranger, le robot prend les 10 recherches les plus fréquentes et divise leur volume par le nombre d'internautes qui utilisent le moteur lu (habitants × part d'internautes × part de Google, ou de Baidu en Chine), puis additionne tous les pays. Un petit pays, un pays où peu de gens ont Internet ou un pays où Google est peu utilisé (27 % en Russie, 48 % en Corée du Sud) pèse ainsi autant qu'un autre. `population.py` contient les habitants (Banque mondiale) et la part d'internautes (Union internationale des télécommunications, indicateur `IT.NET.USER.ZS` de la Banque mondiale ; Taïwan : TWNIC) et la part de chaque moteur ([StatCounter Global Stats](https://gs.statcounter.com/search-engine-market-share), licence CC BY-SA 3.0, moyenne de 12 mois). Les événements de la liste France sont retirés, et les 10 premiers sont gardés. Un sujet qui parle de la France est dans « Monde » s'il est assez cherché à l'étranger.
+**Classement.** France : volume de recherches en France. Monde, en quatre étapes, sans les recherches faites en France :
+
+1. Pour chaque pays étranger, le robot prend les 10 recherches les plus fréquentes et calcule `recherches ÷ (habitants × part d'internautes × part de Google)`, avec la part de Baidu en Chine. Un petit pays, un pays où peu de gens ont Internet ou un pays où Google est peu utilisé (27 % en Russie, 48 % en Corée du Sud) pèse ainsi autant qu'un autre. Les 30 sujets les plus cherchés, tous pays additionnés, sont retenus.
+2. Pour chacun, il additionne les recherches de tous les pays, sauf la France et celui où l'événement se passe. Sans pays connu, il retire celui qui l'a le plus cherché.
+3. Il ajoute l'actualité des pays sans statistiques, mesurée de la même façon.
+4. Les 10 premiers sont gardés, sans les événements de la liste France. À égalité, le chiffre de l'étape 1 départage.
+
+L'IA donne le pays de l'événement en regroupant les recherches ; une fois la fiche écrite, le premier de ses `lieux` le remplace. `population.py` contient les habitants (Banque mondiale), la part d'internautes (Union internationale des télécommunications, indicateur `IT.NET.USER.ZS` de la Banque mondiale ; Taïwan : TWNIC) et la part de chaque moteur ([StatCounter Global Stats](https://gs.statcounter.com/search-engine-market-share), licence CC BY-SA 3.0, moyenne de 12 mois).
+
+**Pays sans statistiques.** Google Trends donne des recherches pour 125 pays et territoires (`PAYS`). Pour les 72 autres (`absents.py`), `actualites.py` lit sur Bing Actualités les titres parus la veille, en français, en anglais et dans la langue du pays, 120 par pays au plus. L'IA en tire la liste des actualités, avec les mots que des gens ont pu taper, du nom précis au thème vague. Le robot cherche ces mots dans les recherches en hausse des 125 pays, puis l'IA garde celles que l'actualité a provoquées ; une recherche ne compte que pour une seule actualité. Une actualité dont les recherches sont déjà dans un événement du jour le rejoint. Une actualité sans aucune recherche ailleurs n'entre pas dans le classement.
 
 **Comparaison avec la veille.** Une fois les fiches écrites, l'IA rapproche les titres du jour de ceux de la veille, chaque liste à part. Le journal reçoit `veille` : la place de chaque sujet la veille dans la même liste, ou `null`. L'application en tire la pastille au coin des articles : « New » en bleu pour un sujet absent de cette liste la veille, places gagnées en vert, perdues en rouge, « = » en gris. Sans classement de la veille, ou si la comparaison échoue, `veille` est absent et aucune pastille ne s'affiche.
 
-**Chine.** Google Trends ne couvre pas la Chine : ses sujets viennent de la liste publique de Baidu (`baidu.py`), sans celui que Baidu épingle en tête. Baidu ne donne que les sujets du moment, pas ceux de la veille, et un score au lieu d'un nombre de recherches. Ce score sert au classement, donc au chiffre par internaute, mais n'entre pas dans le total des recherches ; l'application affiche le chiffre de chaque moteur après son nom : « Google : … », « Baidu : … ». Si Baidu ne répond pas, le journal se fait sans la Chine.
+**Chine.** Google Trends ne couvre pas la Chine : ses sujets viennent de la liste publique de Baidu (`baidu.py`), sans celui que Baidu épingle en tête. Baidu ne donne que les sujets du moment, pas ceux de la veille, et un score au lieu d'un nombre de recherches. Ce score sert à retenir les 30 sujets de l'étape 1, mais n'entre dans aucun total de recherches ; l'application affiche le chiffre de chaque moteur après son nom : « Google : … », « Baidu : … ». Si Baidu ne répond pas, le journal se fait sans la Chine.
 
 **Langue.** Le robot mesure la part de petits mots français dans chaque fiche. Une fiche écrite dans une autre langue est refaite ; si elle ne l'est toujours pas en français, le sujet suivant prend sa place.
 
 **Seconde enquête.** Un mot est dans les tendances parce qu'il a été tapé plus que d'habitude. Une fois les fiches écrites, l'IA compare chaque article aux mots tapés, aux recherches liées données par Google et aux pays. Si rien ne prouve le lien, ou si aucune fiche n'a pu être écrite, le robot cherche la raison dans la presse du pays où le mot a le plus grimpé, par internaute, puis refait la fiche : « terremoto » mène ainsi aux séismes de Colombie. Sans meilleure explication, la première fiche reste. Un sujet n'est écarté que si aucune des deux enquêtes ne donne de fiche.
 
-**Lieux et ampleur.** L'IA donne les pays où le fait se passe, trois au plus (`lieux`). Une carte de « Monde » les affiche à côté de la catégorie, et en dessous le chiffre du classement (`ratio_internautes`) : les recherches par million d'internautes, additionnées sur tous les pays étrangers. Les journaux du 27 décembre 2026 et d'avant ont un chiffre par million d'habitants (`ratio_monde`), ou aucun. Le total des recherches (`volume_monde`), calculé sur les 100 premières recherches de chaque pays étranger, et la liste des pays sont dans le volet « Recherches et pays ».
+**Lieux et ampleur.** L'IA donne les pays où le fait se passe, trois au plus (`lieux`). Une carte de « Monde » les affiche à côté de la catégorie, et en dessous le chiffre du classement (`recherches_etranger`) : les recherches faites hors de France et du pays de l'événement. Google arrondit ses volumes : ce chiffre est un ordre de grandeur. Le journal du 28 décembre 2026 a pu donner un chiffre par million d'internautes (`ratio_internautes`), ceux d'avant un chiffre par million d'habitants (`ratio_monde`), ou aucun. Le total des recherches (`volume_monde`), calculé sur toutes les recherches en hausse des pays étrangers, et la liste des pays sont dans le volet « Recherches et pays ».
 
 **Position.** L'IA donne aussi la ville du fait et ses coordonnées, dans la même demande que la fiche (`position` : nom, latitude, longitude ; `null` si le fait concerne tout un pays). Pour une ville française, `lieux.py` prend la position officielle sur geo.api.gouv.fr, service public gratuit et sans clé ; entre communes du même nom, la plus proche de celle de l'IA. L'application remplace une position hors du pays par le centre du pays (`assets/pays.json`).
 
@@ -82,7 +94,7 @@ Pour un lancement à la main : onglet Actions, « Préparateur », « Run workfl
 
 | Mode | Ce qu'il fait | Dépense |
 |---|---|---|
-| `essai-tendances` | vérifie que Google répond | aucune |
+| `essai-tendances` | vérifie que Google et la presse des pays sans statistiques répondent | aucune |
 | `essai-pcloud` | dépose un petit fichier d'essai | aucune |
 | `essai-youtube` | montre les vidéos proposées pour les sujets écrits dans « recherche » | aucune |
 | `normal` | prépare et dépose le journal | oui |

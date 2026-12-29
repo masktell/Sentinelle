@@ -21,7 +21,7 @@ PAYS = (
     "FR US IN GB BR ID JP DE MX RU NG PK BD PH VN TR EG IT ZA KR ES CO AR UA PL CA DZ MA SA IQ PE MY AU TH TW NL CL RO KE "
     "GH BE SE PT CZ GR HU IL CH AT AE HK SG DK FI NO IE NZ VE EC GT CI CM SN TN IR LK MM ET TZ UG KZ UZ AO MZ BO DO HN "
     "CU NP KH ZM ZW PY SV NI CR PA UY PR JM HT BY AZ RS BG SK HR LT SI LV EE BA AL MK GE AM MD KG LB JO KW QA OM BH YE LY "
-    "ML BF BJ TG GN CD CG GA MG RW LU CY MT IS"
+    "ML BF BJ CD CY SY PS TM TT"
 ).split()
 FRANCE = "FR"
 PARIS = ZoneInfo("Europe/Paris")
@@ -30,7 +30,6 @@ REPOS = 60.0  # secondes d'attente après un refus
 REFUS_MAX = 3  # refus de suite avant d'arrêter la collecte
 PAYS_MINIMUM = 25  # en dessous, le classement mondial n'aurait pas de sens
 TETE = 10  # recherches de chaque pays qui comptent pour le classement du monde
-PREMIERES = 100  # recherches retenues par pays, les plus fréquentes
 PAYS_COMMUNS = 6  # une expression présente dans autant de pays mérite d'être classée
 REQUETES_GARDEES = 8  # autres recherches liées, par tendance
 
@@ -182,11 +181,10 @@ def cle(nom: str) -> str:
 
 
 def reunir(tendances: dict[str, list[Tendance]]) -> list[Sujet]:
-    """Rassemble les recherches écrites pareil dans plusieurs pays, parmi les 100 premières de chacun ; toutes pour la France."""
+    """Rassemble les recherches écrites pareil dans plusieurs pays."""
     sujets: dict[str, Sujet] = {}
     for pays, liste in tendances.items():
-        classees = sorted(liste, key=lambda t: -t.volume)
-        for i, t in enumerate(classees if pays == FRANCE else classees[:PREMIERES]):
+        for i, t in enumerate(sorted(liste, key=lambda t: -t.volume)):
             s = sujets.setdefault(cle(t.nom), Sujet(t.nom))
             s.volumes[pays] = max(s.volumes.get(pays, 0), t.volume)
             if i < TETE:

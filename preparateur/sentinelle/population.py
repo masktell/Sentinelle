@@ -18,11 +18,11 @@ HABITANTS = {
     "RS": 6.55, "RU": 143.513, "RW": 14.569, "SA": 36.974, "SE": 10.597, "SG": 6.111, "SI": 2.133, "SK": 5.414,
     "SN": 18.932, "SV": 6.366, "TG": 8.592, "TH": 71.62, "TN": 12.349, "TR": 85.879, "TW": 23.4, "TZ": 70.546,
     "UA": 38.98, "UG": 51.385, "US": 341.785, "UY": 3.385, "UZ": 37.053, "VE": 28.517, "VN": 101.599, "YE": 41.774,
-    "ZA": 64.747, "ZM": 21.914, "ZW": 16.951,
+    "ZA": 64.747, "ZM": 21.914, "ZW": 16.951, "SY": 25.732, "PS": 5.414, "TM": 7.619, "TT": 1.368,
 }
 
 # En %. Union internationale des télécommunications, publié par la Banque mondiale (IT.NET.USER.ZS) : 2024 ou 2025, sauf
-# Porto Rico (2022), Birmanie (2020) et Yémen (2019). Taïwan : TWNIC, 2025, adultes.
+# la Palestine (2023), Porto Rico (2022), la Birmanie (2020), le Yémen (2019), la Syrie (2018) et le Turkménistan (2016). Taïwan : TWNIC, 2025, adultes.
 INTERNET = {
     "AE": 100, "AL": 85.9, "AM": 83.4, "AO": 40.7, "AR": 89.7, "AT": 91.9, "AU": 96.1, "AZ": 90.8, "BA": 90.1, "BD": 53.4,
     "BE": 96.5, "BF": 28.3, "BG": 79.7, "BH": 100, "BJ": 34, "BO": 79.7, "BR": 84.9, "BY": 95.5, "CA": 94.4, "CD": 19.7,
@@ -37,7 +37,7 @@ INTERNET = {
     "PT": 89.5, "PY": 85.4, "QA": 98.1, "RO": 93.2, "RS": 90.0, "RU": 95.6, "RW": 31.7, "SA": 100, "SE": 95.8, "SG": 97.4,
     "SI": 91.6, "SK": 89.8, "SN": 62.3, "SV": 82.2, "TG": 39.5, "TH": 92.3, "TN": 77.7, "TR": 89.8, "TZ": 31.2, "UA": 82.5,
     "UG": 8.9, "US": 94.7, "UY": 92.0, "UZ": 89.5, "VE": 76.7, "VN": 87.1, "YE": 17.5, "ZA": 78.4, "ZM": 29.7, "ZW": 41.6,
-    "TW": 88.8,
+    "TW": 88.8, "SY": 33.8, "PS": 86.6, "TM": 18.0, "TT": 82.2,
 }
 
 # En %. Google partout, sauf en Chine : Baidu. Moyenne de décembre 2025 à novembre 2026, tous appareils.
@@ -56,7 +56,7 @@ MOTEUR = {
     "PT": 89.2, "PY": 92.0, "QA": 95.4, "RO": 96.3, "RS": 96.6, "RU": 26.9, "RW": 92.9, "SA": 95.6, "SE": 86.0, "SG": 92.8,
     "SI": 92.8, "SK": 94.5, "SN": 95.3, "SV": 92.4, "TG": 94.9, "TH": 99.5, "TN": 93.7, "TR": 76.9, "TW": 80.7, "TZ": 97.4,
     "UA": 90.1, "UG": 97.1, "US": 85.3, "UY": 93.9, "UZ": 74.2, "VE": 92.6, "VN": 94.1, "YE": 91.2, "ZA": 92.3, "ZM": 97.9,
-    "ZW": 94.3,
+    "ZW": 94.3, "SY": 98.0, "PS": 98.4, "TM": 89.6, "TT": 89.0,
 }
 
 # En millions : les internautes dont les recherches sont comptées.
