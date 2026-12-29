@@ -2,7 +2,7 @@
 
 ## But
 
-Voir d'un coup d'œil où se passe chaque actualité. « France » et « Monde » s'ouvrent sur une carte ; la liste reste à un bouton, en haut de l'écran.
+Voir d'un coup d'œil où se passe chaque actualité. « Monde » s'ouvre sur le globe, « France » sur la liste ; un bouton en haut de l'écran passe de l'une à l'autre vue.
 
 ## Affichage
 

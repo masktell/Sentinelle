@@ -87,11 +87,14 @@ class CarteTest {
     }
 
     @Test
-    fun `la carte s'ouvre par defaut, et la liste reste a un bouton`() {
+    fun `la France s'ouvre en liste et le monde sur le globe, l'autre vue reste a un bouton`() {
         val fiches = exemple.fiches.toMutableList()
         fiches[exemple.france[0]] = fiches[exemple.france[0]].copy(position = pantin, lieux = listOf("FR"))
         ouvrir(exemple.copy(fiches = fiches))
         val (premier, second) = exemple.liste(Rubrique.FRANCE)
+        ecran.onNodeWithContentDescription("Carte de France des actualités").assertDoesNotExist()
+        ecran.onNodeWithText(premier.titre).assertIsDisplayed()
+        ecran.onNodeWithText("Voir la carte").performClick()
         ecran.onNodeWithContentDescription("Carte de France des actualités").assertIsDisplayed()
         ecran.onNodeWithText("Pantin").assertIsDisplayed()
         ecran.onNodeWithText(second.titre).assertDoesNotExist() // une seule pop-up
@@ -106,6 +109,8 @@ class CarteTest {
         ecran.onNodeWithContentDescription("Globe des actualités").assertDoesNotExist()
         ecran.onNodeWithText(exemple.liste(Rubrique.MONDE)[0].titre).assertIsDisplayed()
         ecran.onNodeWithText("Voir la carte").assertIsDisplayed()
+        ecran.onNode(hasText("France") and isSelectable()).performClick()
+        ecran.onNodeWithContentDescription("Carte de France des actualités").assertIsDisplayed() // chacune garde sa vue
     }
 
     @Test
@@ -114,6 +119,7 @@ class CarteTest {
         for (i in exemple.france.take(2)) fiches[i] = fiches[i].copy(position = pantin, lieux = listOf("FR"))
         ouvrir(exemple.copy(fiches = fiches))
         val (premier, second) = exemple.liste(Rubrique.FRANCE)
+        ecran.onNodeWithText("Voir la carte").performClick()
         for (attendu in listOf(second, premier)) {
             ecran.onRoot().performTouchInput { click(Offset(422f, 829f)) } // le point de Pantin, sur cet écran d'essai
             ecran.mainClock.advanceTimeBy(500)
@@ -124,6 +130,7 @@ class CarteTest {
     @Test
     fun `un journal sans aucun lieu s'affiche quand meme`() {
         ouvrir(exemple.copy(fiches = exemple.fiches.map { it.copy(lieux = emptyList(), position = null) }), sombre = false)
+        ecran.onNodeWithText("Voir la carte").performClick()
         ecran.onNodeWithText("Sans lieu précis").assertIsDisplayed()
         capturer("22-carte-sans-lieu")
     }

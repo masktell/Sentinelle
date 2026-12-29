@@ -109,8 +109,10 @@ private val CADRAGE = BiasAlignment(0f, -0.4f)
 fun Application(modele: JournalViewModel, nouvelleVersion: String? = null, carteDefaut: Boolean = true) {
     val etat by modele.etat.collectAsStateWithLifecycle()
     var rubrique by rememberSaveable { mutableStateOf(Rubrique.FRANCE) }
-    /** La carte ou la liste, pour « France » comme pour « Monde ». */
-    var carte by rememberSaveable { mutableStateOf(carteDefaut) }
+    /** La carte ou la liste : « France » s'ouvre en liste, « Monde » sur le globe ; chacune garde le choix du lecteur. */
+    var carteFrance by rememberSaveable { mutableStateOf(false) }
+    var carteMonde by rememberSaveable { mutableStateOf(carteDefaut) }
+    val carte = if (rubrique == Rubrique.FRANCE) carteFrance else carteMonde
     var rang by rememberSaveable { mutableIntStateOf(-1) }
     var reglages by rememberSaveable { mutableStateOf(false) }
     var calendrier by rememberSaveable { mutableStateOf(false) }
@@ -162,7 +164,7 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null, carte
                 }
                 else -> EcranListe(
                     etat, journal, rubrique, carte, favoris, nouvelleVersion, listes, repere, onRepere = { repere = -1 },
-                    onCarte = { carte = it }, onRubrique = { rubrique = it; favoris = false }, onFavoris = { favoris = true }, onRecherche = { recherche = true }, onArticle = { ouvert = it },
+                    onCarte = { if (rubrique == Rubrique.FRANCE) carteFrance = it else carteMonde = it }, onRubrique = { rubrique = it; favoris = false }, onFavoris = { favoris = true }, onRecherche = { recherche = true }, onArticle = { ouvert = it },
                     onAvant = etat.jours.getOrNull(place + 1)?.let { { modele.choisir(it) } },
                     onApres = etat.jours.getOrNull(place - 1)?.let { { modele.choisir(it) } },
                     onCalendrier = { calendrier = true },
