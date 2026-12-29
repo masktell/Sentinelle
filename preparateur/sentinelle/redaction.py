@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from .articles import Article, Photo
-from .baidu import CHINE
 from .ia import ErreurIA, Ia
 from .tendances import FRANCE, Sujet, cle, hors_france, par_internaute, total
 from .youtube import Video
@@ -75,7 +74,7 @@ class Evenement:
     def etranger(self) -> int:
         """Recherches du reste du monde : sans la France, ni le pays où l'événement se passe, à défaut celui qui l'a le plus cherché."""
         volumes = hors_france(self.volumes)
-        origine = self.pays or max((p for p in volumes if p != CHINE), key=lambda p: volumes[p], default="")
+        origine = self.pays or max(volumes, key=lambda p: volumes[p], default="")
         return total({pays: v for pays, v in volumes.items() if pays != origine})
 
     @property

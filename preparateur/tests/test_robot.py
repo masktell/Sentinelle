@@ -6,6 +6,7 @@ import re
 import time
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, urlsplit
@@ -33,12 +34,6 @@ def sans_presse(monkeypatch):
 def page_trends(*lignes, debut=datetime(2026, 12, 23, 12, tzinfo=timezone.utc)):
     donnees = [None, [[nom, None, "FR", [int(debut.timestamp())], None, None, volume, None, 100, liees] for nom, volume, liees in lignes]]
     return f"<script>AF_initDataCallback({{key: 'ds:0', hash: '2', data:{json.dumps(donnees)}, sideChannel: {{}}}});</script>"
-
-
-def page_baidu():
-    sujets = [("épinglé", 99, True), ("b", 5, False), ("a", 7, False)]
-    contenu = [{"word": nom, "hotScore": str(score), "isTop": epingle} for nom, score, epingle in sujets]
-    return f"<html><!--s-data:{json.dumps({'data': {'cards': [{'component': 'rankList', 'content': contenu}]}})}--></html>"
 
 
 def tete(nom, volumes):
@@ -74,8 +69,8 @@ def test_collecte_ralentit_apres_un_refus_puis_reprend():
             raise e
         return page_trends((pays, 100, None))
 
-    resultat = tendances.collecter(JOUR, attentes.append, lire, page_baidu)
-    assert len(resultat) == len(tendances.PAYS) + 1
+    resultat = tendances.collecter(JOUR, attentes.append, lire)
+    assert len(resultat) == len(tendances.PAYS)
     assert tendances.REPOS in attentes
 
 
@@ -88,10 +83,10 @@ def test_collecte_garde_ce_qui_est_lu_quand_google_bloque():
         lus.append(pays)
         return page_trends((pays, 100, None))
 
-    assert len(tendances.collecter(JOUR, lambda _: None, lire, page_baidu)) == 41
+    assert len(tendances.collecter(JOUR, lambda _: None, lire)) == 40
 
 
-def test_plusieurs_jours_sont_lus_en_une_fois_et_la_chine_va_au_dernier():
+def test_plusieurs_jours_sont_lus_en_une_fois():
     veille, lus = date(2026, 12, 22), []
 
     def lire(pays):
@@ -99,10 +94,9 @@ def test_plusieurs_jours_sont_lus_en_une_fois_et_la_chine_va_au_dernier():
         ligne = lambda nom, jour: [nom, None, "", [int(datetime(2026, 12, jour, 12, tzinfo=timezone.utc).timestamp())], None, None, 100, None, 100, []]
         return f"AF_initDataCallback({{key: 'ds:0', data:{json.dumps([None, [ligne('a', 22), ligne('b', 23)]])}, sideChannel"
 
-    lu = tendances.collecter_jours([veille, JOUR], JOUR, lambda _: None, lire, page_baidu)
+    lu = tendances.collecter_jours([veille, JOUR], lambda _: None, lire)
     assert len(lus) == len(tendances.PAYS)
     assert [t.nom for t in lu[veille]["FR"]] == ["a"] and [t.nom for t in lu[JOUR]["FR"]] == ["b"]
-    assert "CN" in lu[JOUR] and "CN" not in lu[veille]
 
 
 def test_collecte_sans_la_france_echoue():
@@ -112,7 +106,7 @@ def test_collecte_sans_la_france_echoue():
         return page_trends((pays, 100, None))
 
     with pytest.raises(tendances.ErreurTendances):
-        tendances.collecter(JOUR, lambda _: None, lire, page_baidu)
+        tendances.collecter(JOUR, lambda _: None, lire)
 
 
 def test_reunir_ignore_accents_et_majuscules():
@@ -145,27 +139,12 @@ def test_un_pays_ou_google_est_peu_utilise_n_est_pas_desavantage():
     # Coréens et Espagnols en ligne sont presque aussi nombreux, mais 48 % des premiers et 93 % des seconds utilisent Google.
     coree, espagne = tete("a", {"KR": 1000}), tete("b", {"ES": 1000})
     assert tendances.a_classer_monde([espagne, coree]) == [coree, espagne]
-    # En Chine, c'est la part de Baidu qui compte.
-    assert tete("c", {"CN": 1000}).par_internaute == pytest.approx(1000 / (1406.585 * 0.918 * 0.512), rel=0.01)
 
 
 def test_tous_les_pays_ont_un_nombre_d_internautes():
-    assert {*tendances.PAYS, "CN"} <= population.COMPTES.keys()
+    assert {*tendances.PAYS} <= population.COMPTES.keys()
     assert population.HABITANTS.keys() == population.INTERNET.keys() == population.MOTEUR.keys()
     assert all(0 < part <= 100 for part in [*population.INTERNET.values(), *population.MOTEUR.values()])
-
-
-def test_la_chine_vient_de_baidu_et_son_score_n_est_pas_un_nombre_de_recherches():
-    lu = tendances.collecter(JOUR, lambda _: None, lambda pays: page_trends(("a", 100, None)), page_baidu)
-    assert lu["CN"] == [Tendance("CN", "a", 7), Tendance("CN", "b", 5)]
-    a = next(s for s in tendances.reunir(lu) if s.nom == "a")
-    assert "CN" in a.tete and a.total == 100 * len(tendances.PAYS)
-
-
-@pytest.mark.parametrize("page", ["<html></html>", '<!--s-data:{"data": {"cards": []}}-->'])
-def test_une_panne_de_baidu_laisse_les_autres_pays(page):
-    lu = tendances.collecter(JOUR, lambda _: None, lambda pays: page_trends((pays, 100, None)), lambda: page)
-    assert "CN" not in lu and len(lu) == len(tendances.PAYS)
 
 
 # --- Articles ---
@@ -426,7 +405,7 @@ class FausseIa:
             return {"actualites": list(self.actualites)}
         if schema is actualites.SCHEMA_LIENS:
             noms = {nom: int(n) for n, nom in re.findall(r"^(\d+) \| (.*?) \| \d+ \| [A-Z]{2}", message, re.MULTILINE)}
-            return {"liens": [{"actualite": a, "recherches": [noms.get(nom, 999) for nom in mots]} for a, mots in self.liens]}
+            return {"liens": [{"actualite": a, "recherches": [noms.get(nom, 999) for nom in mots], "recherche_fr": "presse", "recherche_origine": " ", "langue_origine": "EN"} for a, mots in self.liens]}
         if schema is redaction.SCHEMA_SUITES:
             if self.suites is None:
                 raise ia.ErreurIA("panne")
@@ -540,11 +519,11 @@ def test_le_monde_est_classe_par_les_recherches_faites_a_l_etranger_sans_la_list
 
 
 def test_le_pays_de_l_evenement_ne_compte_pas():
-    e = redaction.Evenement("a", {"FR": 7, "US": 500, "CA": 30, "CN": 900}, ["a"])
-    assert e.etranger == 30  # pays inconnu : celui qui a le plus cherché ; ni la France ni le score de Baidu
+    e = redaction.Evenement("a", {"FR": 7, "US": 500, "CA": 30}, ["a"])
+    assert e.etranger == 30  # pays inconnu : celui qui a le plus cherché ; la France ne compte jamais
     e.pays = "CA"
     assert e.etranger == 500
-    e.pays = "CN"
+    e.pays = "NE"
     assert e.etranger == 530
 
 
@@ -573,6 +552,7 @@ def flux_bing(*titres):
 def test_la_presse_du_jour_est_lue_page_apres_page(monkeypatch):
     monkeypatch.setattr(absents, "ABSENTS", None)
     monkeypatch.setattr(actualites, "ABSENTS", {"NE": (("Niger", "fr"),), "VU": (("Vanuatu", "fr"),)})
+    monkeypatch.setattr(actualites, "JOURNAUX", {})
     pages = {
         "1": flux_bing(("trop tard", "Wed, 23 Dec 2026 23:30:00 GMT"), ("Coup d’État", "Wed, 23 Dec 2026 20:00:00 GMT")),
         "11": flux_bing(("COUP D’ÉTAT", "Wed, 23 Dec 2026 01:00:00 GMT"), ("minuit", "Tue, 22 Dec 2026 23:00:00 GMT"), ("sans date", "?")),
@@ -586,9 +566,9 @@ def test_la_presse_du_jour_est_lue_page_apres_page(monkeypatch):
             raise OSError("panne")
         [filtre], [premier] = q["qft"], q["first"]
         lues.append((filtre, premier))
-        return pages[premier] if filtre == actualites.PAR_DATE else flux_bing(("Pluies", "Wed, 23 Dec 2026 10:00:00 GMT"))
+        return pages.get(premier, flux_bing()) if filtre == actualites.PAR_DATE else flux_bing(("Pluies", "Wed, 23 Dec 2026 10:00:00 GMT"))
 
-    assert actualites.collecter(JOUR, lire, MAINTENANT) == {"NE": ["Pluies", "Coup d’État", "minuit"]}
+    assert actualites.collecter(JOUR, lire, MAINTENANT) == {"NE": ["Pluies | ", "Coup d’État | ", "minuit | "]}
     # Le premier filtre s'arrête quand une page n'apporte rien, le tri par date quand il passe la veille.
     assert lues == [(actualites.DERNIER_JOUR, "1"), (actualites.DERNIER_JOUR, "11"), *((actualites.PAR_DATE, n) for n in ("1", "11", "21"))]
     lues.clear()
@@ -596,13 +576,27 @@ def test_la_presse_du_jour_est_lue_page_apres_page(monkeypatch):
     assert lues[0] == (actualites.DERNIERE_SEMAINE, "1")
 
 
+def test_les_journaux_de_chaque_bord_parlent_a_tour_de_role(monkeypatch):
+    monkeypatch.setattr(actualites, "ABSENTS", {"KI": (("Kiribati", "fr"),)})
+    monkeypatch.setattr(actualites, "JOURNAUX", {"KI": (("etat.ki", "radio.ki"), ("Kiribati rnz.co.nz",))})
+
+    def lire(url):
+        [q] = parse_qs(urlsplit(url).query)["q"]
+        return flux_bing(*((f"{q} {i}", "Wed, 23 Dec 2026 10:00:00 GMT") for i in range(2)))
+
+    assert [t.removesuffix(" | ") for t in actualites.collecter(JOUR, lire, MAINTENANT)["KI"]] == [
+        "site:etat.ki 0", "Kiribati site:rnz.co.nz 0", "Kiribati 0", "site:radio.ki 0", "Kiribati site:rnz.co.nz 1", "Kiribati 1", "site:etat.ki 1", "site:radio.ki 1",
+    ]
+    assert absents.JOURNAUX.keys() <= absents.ABSENTS.keys()
+
+
 def test_les_pays_sans_statistiques_ne_sont_pas_deja_lus():
-    assert not absents.ABSENTS.keys() & {*tendances.PAYS, "CN"} and len(absents.ABSENTS) == 72
+    assert not absents.ABSENTS.keys() & {*tendances.PAYS} and len(absents.ABSENTS) == 73
     assert len(tendances.PAYS) == len(set(tendances.PAYS)) == 125
 
 
 def actu(nom, pays, *mots):
-    return {"pays": pays, "nom": nom, "recherche_fr": nom, "recherche_origine": "", "langue_origine": "", "mots": list(mots)}
+    return {"pays": pays, "nom": nom, "mots": list(mots)}
 
 
 def test_une_actualite_d_un_pays_absent_entre_avec_les_recherches_des_autres_pays():
@@ -618,19 +612,19 @@ def test_une_actualite_deja_dans_la_liste_france_n_est_pas_dans_le_monde():
     client = FausseIa(actualites=[actu("Attentat déjoué", "NE", "Sonatrach")], liens=[(1, ["sonatrach"])])
     e = edition.preparer(client, FaussePresse(), [Sujet("sonatrach", {"DZ": 700, "FR": 9})], JOUR, MAINTENANT, titres={"NE": ["x"]})
     assert [x.nom for x in e.france()] == ["sonatrach"] and e.monde() == []
-    assert e.france()[0].pays == "NE" and ("Attentat déjoué", "fr") in e.france()[0].requetes
+    assert e.france()[0].pays == "NE" and ("presse", "fr") in e.france()[0].requetes
 
 
 def test_une_recherche_ne_sert_qu_a_une_actualite_et_doit_lui_ressembler():
     sujets = [Sujet("football", {"DZ": 500}, requetes=["togo mali"]), Sujet("pluie", {"US": 900}), Sujet("mali", {"FR": 5})]
-    liste = [actualites.Actualite("TG", "Match", (), ("football",)), actualites.Actualite("GA", "Autre match", (), ("football", "mali"))]
+    liste = [actualites.Actualite("TG", "Match", ("football",)), actualites.Actualite("GA", "Autre match", ("football", "mali"))]
     client = FausseIa(liens=[(1, ["football", "pluie"]), (2, ["football"]), (7, ["football"])])
-    assert actualites.relier(client, liste, sujets, JOUR) == [(liste[0], [sujets[0]])]
+    assert actualites.relier(client, liste, sujets, JOUR) == [(replace(liste[0], requetes=(("presse", "fr"),)), [sujets[0]])]
 
 
 @pytest.mark.parametrize(("mot", "recherche", "trouve"), [("foot", "football", False), ("Séisme", "seisme laos", True), ("老挝", "去老挝旅游", True), ("a", "a", False)])
 def test_les_mots_d_une_actualite_sont_cherches_en_entier(mot, recherche, trouve):
-    a = actualites.Actualite("NR", "x", (), (mot,))
+    a = actualites.Actualite("NR", "x", (mot,))
     assert bool(actualites.candidates(a, [(1, actualites._forme(recherche))])) is trouve
 
 
@@ -638,7 +632,7 @@ def test_une_actualite_deja_dans_les_tendances_rejoint_son_evenement():
     guerre = Sujet("soudan éthiopie", {"EG": 500, "ET": 80}, {"EG": 500})
     [e], _ = redaction.regrouper(FausseIa({"evenements": [groupe([1], "Guerre", pays="sd")], "pratiques": []}), [guerre], JOUR)
     evenements, petit = [e], Sujet("gedaref", {"SA": 20})
-    actualites.integrer(evenements, [(actualites.Actualite("SD", "Combats", (), ()), [guerre, petit])])
+    actualites.integrer(evenements, [(actualites.Actualite("SD", "Combats", ()), [guerre, petit])])
     assert evenements == [e] and e.actualite and e.pays == "SD"
     assert e.volumes == {"EG": 500, "ET": 80, "SA": 20} and e.etranger == 600
 
@@ -949,22 +943,14 @@ def test_images_envoyees_avant_le_message_et_refus_sans_gravite(monkeypatch):
             ia.IaClaude(client, ia.Compteur(0, lambda *_: None)).demander("s", "m", SCHEMA, [("image/jpeg", JPEG)])
 
 
-def test_un_sujet_de_baidu_garde_son_score():
-    sujet = tete("外滩", {"CN": 7_800_000})
-    e = edition.preparer(FausseIa(), FaussePresse(), [*sujets_france(1), sujet], JOUR, MAINTENANT)
-    fiches = json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["fiches"]
-    assert [(f["volume_monde"], f["score_baidu"]) for f in fiches if f["pays"] == ["CN"]] == [(0, 7_800_000)]
-
-
 def test_la_courbe_montre_les_mots_tapes_dans_le_pays_ou_le_sujet_pese_le_plus():
-    groupes = {"evenements": [groupe([1, 2, 3], "Hull - Liverpool"), groupe([4], "外滩")], "pratiques": []}
-    sujets = [tete("hull vs liverpool", {"GB": 200, "US": 100}), tete("hull city – liverpool", {"FR": 50}), tete("hull", {"GB": 300}), tete("外滩", {"CN": 9})]
+    groupes = {"evenements": [groupe([1, 2, 3], "Hull - Liverpool")], "pratiques": []}
+    sujets = [tete("hull vs liverpool", {"GB": 200, "US": 100}), tete("hull city – liverpool", {"FR": 50}), tete("hull", {"GB": 300})]
     e = edition.preparer(FausseIa(groupes), FaussePresse(), sujets, JOUR, MAINTENANT)
     fiches = json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["fiches"]
-    match, chine = sorted(fiches, key=lambda f: f["pays"] == ["CN"])
+    [match] = fiches
     assert match["courbe_france"] == {"pays": "FR", "mots": ["hull city – liverpool"]}
     assert match["courbe_monde"] == {"pays": "GB", "mots": ["hull", "hull vs liverpool"]}
-    assert chine["courbe_france"] is None and chine["courbe_monde"] is None
 
 
 # --- État et exécution ---
@@ -1039,7 +1025,7 @@ def robot(monkeypatch, tmp_path):
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     monkeypatch.setattr(cli, "collecter", collecter)
-    monkeypatch.setattr(cli, "collecter_jours", lambda jours, chine, _: {j: collecter(j, _) for j in jours})
+    monkeypatch.setattr(cli, "collecter_jours", lambda jours, _: {j: collecter(j, _) for j in jours})
     return SimpleNamespace(lancer=lancer, deposes=deposes, collectes=collectes, attente=Attente(tmp_path / "attente"))
 
 

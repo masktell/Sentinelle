@@ -13,7 +13,6 @@ from datetime import date, datetime
 from functools import partial
 from zoneinfo import ZoneInfo
 
-from . import baidu
 from .population import COMPTES
 
 # Les pays les plus peuplés d'abord : si Google finit par refuser de répondre, ce sont les petits qui manquent.
@@ -73,8 +72,7 @@ class Sujet:
 
 
 def total(volumes: dict[str, int]) -> int:
-    """Nombre de recherches. La Chine n'y est pas : Baidu donne un score, pas un nombre de recherches."""
-    return sum(v for pays, v in volumes.items() if pays != baidu.CHINE)
+    return sum(volumes.values())
 
 
 def hors_france(volumes: dict[str, int]) -> dict[str, int]:
@@ -124,20 +122,18 @@ def extraire(page: str, pays: str, jour: date) -> list[Tendance]:
 
 
 def collecter(
-    jour: date, attendre: Callable[[float], None], lire: Callable[[str], str] = lire_page, lire_baidu: Callable[[], str] = baidu.lire_page,
+    jour: date, attendre: Callable[[float], None], lire: Callable[[str], str] = lire_page,
 ) -> dict[str, list[Tendance]]:
     """Tendances du jour dans tous les pays."""
-    return collecter_jours([jour], jour, attendre, lire, lire_baidu)[jour]
+    return collecter_jours([jour], attendre, lire)[jour]
 
 
 def collecter_jours(
-    jours: list[date], jour_chine: date, attendre: Callable[[float], None],
-    lire: Callable[[str], str] = partial(lire_page, heures=168), lire_baidu: Callable[[], str] = baidu.lire_page,
+    jours: list[date], attendre: Callable[[float], None], lire: Callable[[str], str] = partial(lire_page, heures=168),
 ) -> dict[date, dict[str, list[Tendance]]]:
     """Tendances de plusieurs jours, en une seule lecture par pays.
 
-    Un pays en panne est laissé de côté ; la France est indispensable. Baidu ne connaît que le moment présent : sa liste
-    va à `jour_chine` seulement.
+    Un pays en panne est laissé de côté ; la France est indispensable.
     """
     resultats: dict[date, dict[str, list[Tendance]]] = {jour: {} for jour in jours}
     refus = 0
@@ -165,12 +161,7 @@ def collecter_jours(
     for jour, resultat in resultats.items():
         if FRANCE not in resultat or len(resultat) < PAYS_MINIMUM:
             raise ErreurTendances(f"Collecte insuffisante : {len(resultat)} pays, France {'lue' if FRANCE in resultat else 'absente'}.")
-        if jour == jour_chine:
-            try:
-                resultat[baidu.CHINE] = [Tendance(baidu.CHINE, nom, score) for nom, score in baidu.extraire(lire_baidu())]
-            except (OSError, ValueError, LookupError, TypeError) as e:
-                journal.warning("Chine laissée de côté (%s : %s).", type(e).__name__, e)
-        journal.info("Tendances du %s lues dans %d pays%s.", jour, len(resultat), ", dont la Chine" if baidu.CHINE in resultat else "")
+        journal.info("Tendances du %s lues dans %d pays.", jour, len(resultat))
     return resultats
 
 

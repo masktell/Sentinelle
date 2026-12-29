@@ -1,11 +1,11 @@
-"""Pour chaque pays : habitants, part de ceux qui utilisent Internet, et part du moteur de recherche dont le robot lit les chiffres."""
+"""Pour chaque pays : habitants, part de ceux qui utilisent Internet, et part de Google."""
 
 # Banque mondiale, 2025 ; Taïwan : estimation.
 HABITANTS = {
     "AE": 11.513, "AL": 2.35, "AM": 3.087, "AO": 39.04, "AR": 45.851, "AT": 9.207, "AU": 27.611, "AZ": 10.244,
     "BA": 3.14, "BD": 175.687, "BE": 11.919, "BF": 24.075, "BG": 6.43, "BH": 1.603, "BJ": 14.814, "BO": 12.582,
     "BR": 212.812, "BY": 9.083, "CA": 41.652, "CD": 112.832, "CG": 6.484, "CH": 9.088, "CI": 32.712, "CL": 19.86,
-    "CM": 29.879, "CN": 1406.585, "CO": 53.426, "CR": 5.153, "CU": 10.937, "CY": 1.371, "CZ": 10.913, "DE": 83.522,
+    "CM": 29.879, "CO": 53.426, "CR": 5.153, "CU": 10.937, "CY": 1.371, "CZ": 10.913, "DE": 83.522,
     "DK": 6.009, "DO": 11.52, "DZ": 47.435, "EC": 18.29, "EE": 1.365, "EG": 118.366, "ES": 49.359, "ET": 135.472,
     "FI": 5.644, "FR": 68.997, "GA": 2.593, "GB": 69.502, "GE": 3.936, "GH": 35.064, "GN": 15.1, "GR": 10.369,
     "GT": 18.688, "HK": 7.499, "HN": 11.006, "HR": 3.875, "HT": 11.906, "HU": 9.514, "ID": 285.721, "IE": 5.475,
@@ -26,7 +26,7 @@ HABITANTS = {
 INTERNET = {
     "AE": 100, "AL": 85.9, "AM": 83.4, "AO": 40.7, "AR": 89.7, "AT": 91.9, "AU": 96.1, "AZ": 90.8, "BA": 90.1, "BD": 53.4,
     "BE": 96.5, "BF": 28.3, "BG": 79.7, "BH": 100, "BJ": 34, "BO": 79.7, "BR": 84.9, "BY": 95.5, "CA": 94.4, "CD": 19.7,
-    "CG": 47.3, "CH": 97.3, "CI": 41.4, "CL": 95.6, "CM": 46.3, "CN": 91.8, "CO": 79.3, "CR": 90.0, "CU": 70.5, "CY": 89.6,
+    "CG": 47.3, "CH": 97.3, "CI": 41.4, "CL": 95.6, "CM": 46.3, "CO": 79.3, "CR": 90.0, "CU": 70.5, "CY": 89.6,
     "CZ": 88.5, "DE": 94.6, "DK": 99.8, "DO": 91.0, "DZ": 77.4, "EC": 80.1, "EE": 92.2, "EG": 74.6, "ES": 96.3, "ET": 21.9,
     "FI": 94.1, "FR": 89.6, "GA": 68.7, "GB": 95.5, "GE": 83.8, "GH": 72.2, "GN": 33.3, "GR": 89.2, "GT": 60.2, "HK": 95.8,
     "HN": 58.6, "HR": 85.9, "HT": 47.9, "HU": 92.8, "ID": 77.6, "IE": 97.2, "IL": 88.2, "IN": 70, "IQ": 81.5, "IR": 85.3,
@@ -40,12 +40,12 @@ INTERNET = {
     "TW": 88.8, "SY": 33.8, "PS": 86.6, "TM": 18.0, "TT": 82.2,
 }
 
-# En %. Google partout, sauf en Chine : Baidu. Moyenne de décembre 2025 à novembre 2026, tous appareils.
+# En %. Part de Google. Moyenne de décembre 2025 à novembre 2026, tous appareils.
 # StatCounter Global Stats (https://gs.statcounter.com/search-engine-market-share), licence CC BY-SA 3.0.
 MOTEUR = {
     "AE": 95.6, "AL": 94.8, "AM": 89.4, "AO": 92.1, "AR": 94.1, "AT": 82.1, "AU": 88.6, "AZ": 90.3, "BA": 95.8, "BD": 97.3,
     "BE": 88.4, "BF": 94.5, "BG": 95.8, "BH": 97.3, "BJ": 95.0, "BO": 93.2, "BR": 89.0, "BY": 61.1, "CA": 85.9, "CD": 97.0,
-    "CG": 95.5, "CH": 82.0, "CI": 95.8, "CL": 90.7, "CM": 96.0, "CN": 51.2, "CO": 93.7, "CR": 90.0, "CU": 96.4, "CY": 91.5,
+    "CG": 95.5, "CH": 82.0, "CI": 95.8, "CL": 90.7, "CM": 96.0, "CO": 93.7, "CR": 90.0, "CU": 96.4, "CY": 91.5,
     "CZ": 80.5, "DE": 84.5, "DK": 85.6, "DO": 88.7, "DZ": 96.9, "EC": 93.1, "EE": 85.8, "EG": 96.3, "ES": 93.0, "ET": 94.0,
     "FI": 85.3, "FR": 88.3, "GA": 93.3, "GB": 91.4, "GE": 92.4, "GH": 96.9, "GN": 95.7, "GR": 95.4, "GT": 95.0, "HK": 90.9,
     "HN": 87.6, "HR": 94.5, "HT": 95.9, "HU": 95.1, "ID": 92.8, "IE": 93.9, "IL": 98.3, "IN": 97.5, "IQ": 99.6, "IR": 99.0,

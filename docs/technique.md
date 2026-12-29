@@ -16,14 +16,14 @@ Le dépôt ne contient ni clé, ni lien pCloud.
 ## Le trajet d'un journal
 
 ```
-Google Trends (page publique de chaque pays, tendances nées la veille) et Baidu pour la Chine
+Google Trends (page publique de chaque pays, tendances nées la veille)
    |  tendances.py : une page toutes les 4 secondes, volumes de recherche
    |  attente.py : recherches gardées jusqu'au dépôt du journal
    v
 Regroupement par événement (redaction.py, Claude)
    |  toutes langues réunies, volumes additionnés, recherches pratiques écartées
    v
-Actualité des 72 pays sans statistiques (actualites.py) : titres de Bing Actualités, liste faite par Claude
+Actualité des 73 pays sans statistiques (actualites.py) : titres de Bing Actualités, liste faite par Claude
    |  chaque actualité reçoit les recherches qu'elle a provoquées dans les 125 autres pays
    v
 Presse (articles.py) : Bing Actualités donne les liens, le robot lit les articles
@@ -41,18 +41,16 @@ pCloud (lien de dépôt)  -->  application (lien de lecture)
 
 **Classement.** France : volume de recherches en France. Monde, en quatre étapes, sans les recherches faites en France :
 
-1. Pour chaque pays étranger, le robot prend les 10 recherches les plus fréquentes et calcule `recherches ÷ (habitants × part d'internautes × part de Google)`, avec la part de Baidu en Chine. Un petit pays, un pays où peu de gens ont Internet ou un pays où Google est peu utilisé (27 % en Russie, 48 % en Corée du Sud) pèse ainsi autant qu'un autre. Les 30 sujets les plus cherchés, tous pays additionnés, sont retenus.
+1. Pour chaque pays étranger, le robot prend les 10 recherches les plus fréquentes et calcule `recherches ÷ (habitants × part d'internautes × part de Google)`. Un petit pays, un pays où peu de gens ont Internet ou un pays où Google est peu utilisé (27 % en Russie, 48 % en Corée du Sud) pèse ainsi autant qu'un autre. Les 30 sujets les plus cherchés, tous pays additionnés, sont retenus.
 2. Pour chacun, il additionne les recherches de tous les pays, sauf la France et celui où l'événement se passe. Sans pays connu, il retire celui qui l'a le plus cherché.
 3. Il ajoute l'actualité des pays sans statistiques, mesurée de la même façon.
 4. Les 10 premiers sont gardés, sans les événements de la liste France. À égalité, le chiffre de l'étape 1 départage.
 
 L'IA donne le pays de l'événement en regroupant les recherches ; une fois la fiche écrite, le premier de ses `lieux` le remplace. `population.py` contient les habitants (Banque mondiale), la part d'internautes (Union internationale des télécommunications, indicateur `IT.NET.USER.ZS` de la Banque mondiale ; Taïwan : TWNIC) et la part de chaque moteur ([StatCounter Global Stats](https://gs.statcounter.com/search-engine-market-share), licence CC BY-SA 3.0, moyenne de 12 mois).
 
-**Pays sans statistiques.** Google Trends donne des recherches pour 125 pays et territoires (`PAYS`). Pour les 72 autres (`absents.py`), `actualites.py` lit sur Bing Actualités les titres parus la veille, en français, en anglais et dans la langue du pays, 120 par pays au plus. L'IA en tire la liste des actualités, avec les mots que des gens ont pu taper, du nom précis au thème vague. Le robot cherche ces mots dans les recherches en hausse des 125 pays, puis l'IA garde celles que l'actualité a provoquées ; une recherche ne compte que pour une seule actualité. Une actualité dont les recherches sont déjà dans un événement du jour le rejoint. Une actualité sans aucune recherche ailleurs n'entre pas dans le classement.
+**Pays sans statistiques.** Google Trends donne des recherches pour 125 pays et territoires (`PAYS`), dont la Russie. Pour les 73 autres, dont la Chine et la Corée du Nord, `actualites.py` lit sur Bing Actualités les titres parus la veille, 150 par pays au plus. Il cherche le nom du pays en français, en anglais et dans sa langue, puis interroge les journaux de `JOURNAUX` (`absents.py`) : 205 journaux de 65 pays, rangés en deux groupes, publics ou proches du pouvoir d'un côté, privés, d'opposition ou en exil de l'autre. Les titres sont pris à tour de rôle dans chaque groupe et dans la recherche par nom : aucun bord ne prend toute la place. Dans 17 pays, Bing connaît des journaux des deux groupes. L'IA tire de ces titres la liste des actualités, y compris celles d'un seul bord, avec les mots que des gens ont pu taper, du nom précis au thème vague. Le robot cherche ces mots dans les recherches en hausse des 125 pays, puis l'IA garde celles que l'actualité a provoquées ; une recherche ne compte que pour une seule actualité. Une actualité dont les recherches sont déjà dans un événement du jour le rejoint. Une actualité sans aucune recherche ailleurs n'entre pas dans le classement.
 
 **Comparaison avec la veille.** Une fois les fiches écrites, l'IA rapproche les titres du jour de ceux de la veille, chaque liste à part. Le journal reçoit `veille` : la place de chaque sujet la veille dans la même liste, ou `null`. L'application en tire la pastille au coin des articles : « New » en bleu pour un sujet absent de cette liste la veille, places gagnées en vert, perdues en rouge, « = » en gris. Sans classement de la veille, ou si la comparaison échoue, `veille` est absent et aucune pastille ne s'affiche.
-
-**Chine.** Google Trends ne couvre pas la Chine : ses sujets viennent de la liste publique de Baidu (`baidu.py`), sans celui que Baidu épingle en tête. Baidu ne donne que les sujets du moment, pas ceux de la veille, et un score au lieu d'un nombre de recherches. Ce score sert à retenir les 30 sujets de l'étape 1, mais n'entre dans aucun total de recherches ; l'application affiche le chiffre de chaque moteur après son nom : « Google : … », « Baidu : … ». Si Baidu ne répond pas, le journal se fait sans la Chine.
 
 **Langue.** Le robot mesure la part de petits mots français dans chaque fiche. Une fiche écrite dans une autre langue est refaite ; si elle ne l'est toujours pas en français, le sujet suivant prend sa place.
 
@@ -68,7 +66,7 @@ L'IA donne le pays de l'événement en regroupant les recherches ; une fois la f
 
 **Articles.** Les liens de moins de 3 jours sont essayés dans l'ordre, jusqu'à 40, d'abord avec la recherche en français, puis dans la langue d'origine, puis avec les mots tapés par les gens. Un site qui refuse les robots (`robots.txt` ou réponse 403) n'est pas lu. Un seul article assez long suffit ; la fiche indique alors « Une seule source ».
 
-**Courbe des recherches.** Chaque fiche montre le graphique que Google Trends propose d'intégrer, pour les mots les plus tapés (trois au plus) : en France, ou, pour « Monde », dans le pays où le sujet pèse le plus par internaute. C'est le téléphone qui le charge, chez Google. Un sujet connu seulement par Baidu n'en a pas. Google refuse parfois la première visite : l'application réessaie une fois. Elle ajoute à la page une feuille de style (`STYLE` dans `Graphique.kt`) aux couleurs de l'application ; si Google change sa page, le graphique reprend son aspect d'origine.
+**Courbe des recherches.** Chaque fiche montre le graphique que Google Trends propose d'intégrer, pour les mots les plus tapés (trois au plus) : en France, ou, pour « Monde », dans le pays où le sujet pèse le plus par internaute. C'est le téléphone qui le charge, chez Google. Google refuse parfois la première visite : l'application réessaie une fois. Elle ajoute à la page une feuille de style (`STYLE` dans `Graphique.kt`) aux couleurs de l'application ; si Google change sa page, le graphique reprend son aspect d'origine.
 
 **Recherche et favoris.** Tout se passe sur le téléphone. La recherche (`Recherche.kt`) lit les journaux reçus, ignore accents et majuscules, et demande que tous les mots soient présents. Les favoris (`Favoris.kt`) sont des copies entières des fiches, dans `favoris.json` : ils restent si un journal est refait ou si le lien pCloud change. Les photos restent chargées depuis leur site.
 
@@ -99,7 +97,7 @@ Pour un lancement à la main : onglet Actions, « Préparateur », « Run workfl
 | `essai-youtube` | montre les vidéos proposées pour les sujets écrits dans « recherche » | aucune |
 | `normal` | prépare et dépose le journal | oui |
 
-Un journal déjà déposé n'est pas refait, sauf si « refaire » est coché. « jours » refait des jours précis, parmi les six derniers, du plus ancien au plus récent ; la Chine n'est lue que pour la veille. Le journal est toujours celui de la veille, de minuit à minuit, heure de Paris.
+Un journal déjà déposé n'est pas refait, sauf si « refaire » est coché. « jours » refait des jours précis, parmi les six derniers, du plus ancien au plus récent. Le journal est toujours celui de la veille, de minuit à minuit, heure de Paris.
 
 **Jours ratés.** Google n'affiche que les deux derniers jours. Les recherches de la veille sont donc enregistrées dans `donnees/attente/` avant toute demande à l'IA. Si le journal échoue (crédit Claude épuisé, plafond atteint, panne), ce fichier reste, et le passage suivant fait la veille puis tous les jours en attente, du plus récent au plus ancien. Au bout de 25 minutes, aucun autre journal n'est commencé : le reste attend le passage d'après. Un journal rattrapé longtemps après trouve moins d'articles de presse. L'exécution est marquée en échec, et GitHub peut prévenir par courriel. Le robot dépose aussi un index avec une `alerte` (`raison` : `credit`, `plafond` pour le mois, `plafond_jour` ou `panne` ; `jours` : ceux qui attendent), que l'application affiche en haut de l'accueil jusqu'au prochain journal réussi.
 

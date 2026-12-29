@@ -119,7 +119,7 @@ def _preparer_journaux(
     veille = jour_couvert(maintenant)
     erreur: Exception | None = None
     if choisis:
-        for jour, tendances in collecter_jours(list(choisis), veille, time.sleep).items():
+        for jour, tendances in collecter_jours(list(choisis), time.sleep).items():
             attente.garder(jour, tendances)
     elif veille.isoformat() in etat.jours and not refaire:
         journal.info("Le journal du %s est déjà déposé.", veille)

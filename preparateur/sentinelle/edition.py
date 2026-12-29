@@ -10,7 +10,6 @@ from datetime import date, datetime, timezone
 
 from .actualites import integrer, lister, relier
 from .articles import Photo, Presse
-from .baidu import CHINE
 from .ia import ErreurIA, Ia, PlafondAtteint
 from .lieux import situer
 from .redaction import Evenement, choisir_photo, code_pays, doublons, ecrire, enqueter, piste, regrouper, sans_preuve, suites
@@ -233,7 +232,7 @@ def en_json(donnees: dict) -> bytes:
 
 def _courbe(e: Evenement, pays: list[str]) -> dict | None:
     """Les mots à montrer sur Google Trends, dans le premier de ces pays que Google couvre."""
-    lieu = next((p for p in pays if p != CHINE and p in e.mots), None)
+    lieu = next((p for p in pays if p in e.mots), None)
     return lieu and {"pays": lieu, "mots": sorted(e.mots[lieu], key=lambda m: -e.mots[lieu][m])[:MOTS_COURBE]}
 
 
@@ -248,7 +247,6 @@ def fichier_jour(edition: Edition, jour: date, pays_lus: int, maintenant: dateti
             "recherches": e.recherches[:8],
             "volume_france": e.france,
             "volume_monde": total(volumes),
-            "score_baidu": e.volumes.get(CHINE, 0),
             "recherches_etranger": e.etranger,
             "courbe_france": _courbe(e, [FRANCE]),
             "courbe_monde": _courbe(e, e.foyers),
