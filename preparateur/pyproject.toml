@@ -5,9 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sentinelle"
 version = "0.1.0"
-description = "Préparateur des fiches d'actualité tirées des tendances de recherche"
+description = "Préparateur des fiches d'actualité tirées des sujets les plus repris par la presse"
 requires-python = ">=3.13"
-dependencies = ["anthropic==1.17.0", "tzdata"]
+dependencies = ["anthropic==1.17.0", "numpy==2.6.0", "onnxruntime==1.32.0", "tokenizers==0.23.3", "tzdata"]
 
 [project.optional-dependencies]
 dev = ["pytest==9.2.0"]
@@ -16,7 +16,7 @@ dev = ["pytest==9.2.0"]
 packages = ["sentinelle"]
 
 [tool.setuptools.package-data]
-sentinelle = ["pays.json"]
+sentinelle = ["pays.json", "journaux.json", "flux_france.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

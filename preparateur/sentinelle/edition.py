@@ -12,8 +12,8 @@ from datetime import date, datetime, timezone
 from .articles import Photo, Presse
 from .ia import ErreurIA, Ia, PlafondAtteint
 from .lieux import situer
-from .redaction import Evenement, choisir_photo, code_pays, doublons, ecrire, enqueter, piste, regrouper, sans_preuve, suites
-from .tendances import FRANCE, Sujet, a_classer
+from .presse_france import FRANCE
+from .redaction import Evenement, choisir_photo, code_pays, doublons, ecrire, suites
 from .youtube import YouTube
 
 VERSION = 1
@@ -21,7 +21,6 @@ FICHES = 10  # par liste
 TOURS = 8  # une fiche écartée est remplacée au tour suivant
 PARALLELE = 4
 LIEUX = 3  # pays nommés sur une fiche
-MOTS_COURBE = 3  # mots comparés sur le graphique Google Trends
 
 journal = logging.getLogger(__name__)
 
@@ -29,20 +28,20 @@ journal = logging.getLogger(__name__)
 @dataclass
 class Edition:
     evenements: list[Evenement]
-    ecartes: list[dict]
+    ecartes: list[dict] = field(default_factory=list)
     fiches: dict[int, dict] = field(default_factory=dict)  # id(événement) -> fiche
     veille: dict[str, list[int | None]] | None = None  # par liste, la place de chaque sujet la veille ; None : inconnue
 
     def france(self) -> list[Evenement]:
-        return sorted((e for e in self.evenements if e.france), key=lambda e: -e.france)[:FICHES]
+        return sorted((e for e in self.evenements if not e.monde), key=lambda e: -e.journaux)[:FICHES]
 
     def monde(self) -> list[Evenement]:
-        """Un sujet par pays, ceux dont la journée est la plus anormale d'abord."""
+        """Un sujet par pays, du meilleur score au moins bon."""
         par_pays: dict[str, Evenement] = {}
-        for e in self.evenements:
+        for e in sorted(self.evenements, key=lambda e: -e.score):
             if e.monde:
                 par_pays.setdefault(e.pays, e)
-        return sorted(par_pays.values(), key=lambda e: -e.indice)[:FICHES]
+        return list(par_pays.values())[:FICHES]
 
     def choisis(self) -> list[Evenement]:
         return list({id(e): e for e in self.france() + self.monde()}.values())
@@ -51,39 +50,23 @@ class Edition:
         journal.info("Écarté : %s (%s).", e.nom, raison)
         self.evenements = [autre for autre in self.evenements if autre is not e]
         self.fiches.pop(id(e), None)
-        self.ecartes.append({"nom": e.nom, "volume": e.total, "raison": raison})
+        self.ecartes.append({"nom": e.nom, "volume": e.journaux, "raison": raison})
 
 
-def preparer(
-    ia: Ia, presse: Presse, tous: list[Sujet], jour: date, maintenant: datetime, youtube: YouTube | None = None,
-    actualites: Sequence[Evenement] = (),
-) -> Edition:
-    """`tous` : les recherches faites en France. `actualites` : les faits marquants des pays les plus anormaux."""
-    sujets = a_classer(tous)
-    soumis = {id(s) for s in sujets}
-    evenements, ecartes = regrouper(ia, sujets, jour, [s for s in tous if id(s) not in soumis])
-    edition = Edition([*evenements, *actualites], ecartes)
-    journal.info("%d recherches réunies en %d événements ; %d pratiques écartées.", len(sujets), len(evenements), len(ecartes))
+def preparer(ia: Ia, presse: Presse, evenements: Sequence[Evenement], jour: date, maintenant: datetime, youtube: YouTube | None = None) -> Edition:
+    """`evenements` : les sujets des deux listes, plus nombreux que les fiches voulues."""
+    edition = Edition(list(evenements))
     for _ in range(TOURS):
         a_ecrire = [e for e in edition.choisis() if id(e) not in edition.fiches]
         if not a_ecrire:
             break
         with ThreadPoolExecutor(PARALLELE) as equipe:
             resultats = list(equipe.map(lambda e: _fiche(ia, presse, youtube, e, jour, maintenant), a_ecrire))
-            premiers = {id(e): r for e, r in zip(a_ecrire, resultats)}
-            refus = {id(e): r for e, r in zip(a_ecrire, resultats) if isinstance(r, str)}
-            refus |= _sans_preuve(ia, [(e, r) for e, r in zip(a_ecrire, resultats) if isinstance(r, dict) and not e.monde], jour)
-            a_revoir = [e for e in a_ecrire if id(e) in refus and not e.monde]
-            seconds = dict(zip(map(id, a_revoir), equipe.map(
-                lambda e: _seconde_enquete(ia, presse, youtube, e, refus[id(e)], jour, maintenant), a_revoir,
-            )))
-        for e in a_ecrire:
-            # Un sujet est dans les tendances pour une raison : sans meilleure explication, la première fiche reste.
-            choisie = next((r for r in (seconds.get(id(e)), premiers[id(e)]) if isinstance(r, dict)), None)
-            if choisie is None:
-                edition.ecarter(e, premiers[id(e)])
+        for e, resultat in zip(a_ecrire, resultats):
+            if isinstance(resultat, str):
+                edition.ecarter(e, resultat)
             else:
-                edition.fiches[id(e)] = choisie
+                edition.fiches[id(e)] = resultat
         _fusionner(ia, edition)
     # Retirer un sujet en ferait monter un autre, sans fiche lui aussi : seuls restent les sujets écrits.
     for e in [e for e in edition.choisis() if id(e) not in edition.fiches]:
@@ -92,19 +75,16 @@ def preparer(
     return edition
 
 
-def _fiche(
-    ia: Ia, presse: Presse, youtube: YouTube | None, e: Evenement, jour: date, maintenant: datetime, recherches: list | None = None, piste: str = "",
-) -> dict | str:
+def _fiche(ia: Ia, presse: Presse, youtube: YouTube | None, e: Evenement, jour: date, maintenant: datetime) -> dict | str:
     """La fiche, ou la raison pour laquelle il n'y en a pas."""
-    recherches = recherches or e.requetes
-    articles = presse.lire(recherches, maintenant)
+    articles = presse.lire(e.requetes, maintenant, e.liens)
     if not articles:
         return "aucun article lisible"
     videos = []
     if youtube is not None:
-        videos = youtube.proposer(recherches[0][0], [n for a in articles for n in a.videos], maintenant)
+        videos = youtube.proposer(e.requetes[0][0] if e.requetes else e.nom, [n for a in articles for n in a.videos], maintenant)
     try:
-        fiche = ecrire(ia, e, articles, jour, videos, piste)
+        fiche = ecrire(ia, e, articles, jour, videos)
     except ErreurIA as erreur:
         journal.warning("Fiche « %s » impossible : %s.", e.nom, erreur)
         return "fiche inutilisable"
@@ -148,34 +128,12 @@ def _lieux(codes: list[str]) -> list[str]:
     return list(dict.fromkeys(filter(None, map(code_pays, codes))))[:LIEUX]
 
 
-def _sans_preuve(ia: Ia, ecrits: list[tuple[Evenement, dict]], jour: date) -> dict[int, str]:
-    """id(événement) -> l'article refusé et ce qui manque, quand rien ne prouve le lien avec les mots tapés."""
-    try:
-        manques = sans_preuve(ia, [(e, _resume(fiche)) for e, fiche in ecrits], jour)
-    except ErreurIA as erreur:
-        journal.warning("Vérification des liens impossible : %s.", erreur)
-        return {}
-    return {id(ecrits[i][0]): f"{ecrits[i][1]['titre']} ({manque})" for i, manque in manques.items()}
-
-
-def _seconde_enquete(
-    ia: Ia, presse: Presse, youtube: YouTube | None, e: Evenement, refuse: str, jour: date, maintenant: datetime,
-) -> dict | str:
-    """Cherche autrement, dans la presse française, pourquoi le mot a grimpé."""
-    journal.info("Seconde enquête : %s (%s).", ", ".join(e.recherches[:3]), refuse)
-    try:
-        recherches = enqueter(ia, e, FRANCE, refuse, jour)
-    except ErreurIA as erreur:
-        return f"seconde enquête impossible : {erreur}"
-    return _fiche(ia, presse, youtube, e, jour, maintenant, recherches, piste(FRANCE, refuse)) if recherches else "aucune recherche proposée"
-
-
 def _resume(fiche: dict) -> str:
     return f"{fiche['titre']} — {fiche['en_bref']}"
 
 
 def _fusionner(ia: Ia, edition: Edition) -> None:
-    """Réunit les fiches qui racontent la même histoire ; la plus cherchée en France est gardée, sinon celle du pays le plus anormal."""
+    """Réunit les fiches qui racontent la même histoire ; celle de « France » est gardée, sinon la mieux classée de « Monde »."""
     ecrits = [e for e in edition.choisis() if id(e) in edition.fiches]
     resumes = [_resume(edition.fiches[id(e)]) for e in ecrits]
     try:
@@ -184,10 +142,8 @@ def _fusionner(ia: Ia, edition: Edition) -> None:
         journal.warning("Recherche des doublons impossible : %s.", erreur)
         return
     for groupe in groupes:
-        garde, *autres = sorted((ecrits[i] for i in groupe), key=lambda e: (-e.total, -e.indice))
+        garde, *autres = sorted((ecrits[i] for i in groupe), key=lambda e: (e.monde, -e.journaux, -e.score))
         for autre in autres:
-            if not autre.monde:
-                garde.absorber(autre)
             edition.evenements = [e for e in edition.evenements if e is not autre]
             del edition.fiches[id(autre)]
             journal.info("Réunis : « %s » et « %s ».", garde.nom, autre.nom)
@@ -222,22 +178,15 @@ def en_json(donnees: dict) -> bytes:
     return json.dumps(donnees, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-def _courbe(e: Evenement) -> dict | None:
-    """Les mots à montrer sur Google Trends."""
-    mots = e.mots.get(FRANCE)
-    return {"pays": FRANCE, "mots": sorted(mots, key=lambda m: -mots[m])[:MOTS_COURBE]} if mots else None
-
-
 def fichier_jour(edition: Edition, jour: date, pays_lus: int, maintenant: datetime) -> tuple[str, bytes]:
     """(nom, contenu) du journal. Le nom contient une empreinte : un fichier n'est jamais modifié."""
     numeros, fiches = {}, []
     for i, e in enumerate(edition.choisis()):
         numeros[id(e)] = i
         fiches.append(edition.fiches[id(e)] | {
-            "recherches": e.recherches[:8],
-            "volume_france": e.france,
-            "courbe_france": _courbe(e),
-            "pays": sorted(e.volumes),
+            "journaux": e.journaux,
+            "pays_echo": e.pays_echo,
+            "courbe_france": {"pays": FRANCE, "mots": e.mots} if e.mots else None,
         })
     contenu = en_json({
         "version": VERSION, "jour": jour.isoformat(), "genere_le": f"{maintenant.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",

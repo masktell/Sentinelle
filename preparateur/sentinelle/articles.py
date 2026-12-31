@@ -18,7 +18,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
-from itertools import islice
+from itertools import chain, islice
 from threading import Lock
 from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
 
@@ -138,10 +138,10 @@ class Presse:
                 liens.append(Lien(url, html.unescape(item.findtext("title") or "").strip(), site.strip()))
         return liens
 
-    def lire(self, recherches: Iterable[tuple[str, ...]], maintenant: datetime) -> list[Article]:
-        """Articles lisibles, de sites différents. Une recherche : (mots, langue) ou (mots, langue, pays). On continue de recherche en recherche tant qu'il en manque."""
+    def lire(self, recherches: Iterable[tuple[str, ...]], maintenant: datetime, connus: Iterable[Lien] = ()) -> list[Article]:
+        """Articles lisibles, de sites différents, les articles connus d'abord. Une recherche : (mots, langue) ou (mots, langue, pays). On continue de recherche en recherche tant qu'il en manque."""
         articles: list[Article] = []
-        for lien in self._liens(recherches, maintenant):
+        for lien in chain(connus, self._liens(recherches, maintenant)):
             article = self._article(lien)
             if article is not None and all(a.site != article.site and a.texte[:300] != article.texte[:300] for a in articles):
                 articles.append(article)
@@ -151,7 +151,7 @@ class Presse:
 
     def photos(self, articles: Iterable[Article]) -> list[Photo]:
         """Les images de partage qui s'affichent vraiment, chacune avec le journal d'où elle vient."""
-        return [p for a in articles if a.image and self._permis(a.image) and (p := self._photo(a.image, a.site))]
+        return [p for a in articles if a.image and self.permis(a.image) and (p := self._photo(a.image, a.site))]
 
     def _photo(self, url: str, site: str) -> Photo | None:
         try:
@@ -201,7 +201,7 @@ class Presse:
 
     def _article(self, lien: Lien) -> Article | None:
         try:
-            if not self._permis(lien.url):
+            if not self.permis(lien.url):
                 return None
             page = self._lire(lien.url)
             texte = extraire_texte(page)
@@ -211,7 +211,7 @@ class Presse:
             return None
         return Article(lien.url, lien.titre, lien.site, texte[:LONGUEUR_MAX], extraire_image(page, lien.url), extraire_videos(page))
 
-    def _permis(self, url: str) -> bool:
+    def permis(self, url: str) -> bool:
         hote = _hote(url)
         with self._verrou:
             regles = self._regles.get(hote)

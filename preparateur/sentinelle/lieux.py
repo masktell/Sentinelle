@@ -3,13 +3,22 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import unicodedata
 from math import cos, hypot, radians
 from urllib.parse import quote
 
 from .articles import telecharger
-from .tendances import FRANCE, cle
+from .presse_france import FRANCE
 
 COMMUNES = "https://geo.api.gouv.fr/communes?fields=nom,centre&boost=population&limit=30&nom="
+
+
+def cle(nom: str) -> str:
+    """Forme commune d'un nom : sans accent, majuscule ni ponctuation."""
+    sans_accent = "".join(c for c in unicodedata.normalize("NFKD", nom.casefold()) if not unicodedata.combining(c))
+    return " ".join(re.findall(r"\w+", sans_accent)) or nom
+
 
 journal = logging.getLogger(__name__)
 

@@ -5,20 +5,21 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "essai-tendances, essai-pcloud et essai-youtube : vérifications sans dépense. normal : prépare et dépose le journal."
+        description: "essai-presse, essai-pcloud et essai-youtube : vérifications sans dépense. habitude : mesure l'écho de jours passés, sans dépense. normal : prépare et dépose le journal."
         type: choice
         options:
-          - essai-tendances
+          - essai-presse
           - essai-pcloud
           - essai-youtube
+          - habitude
           - normal
-        default: essai-tendances
+        default: essai-presse
       refaire:
         description: "Mode normal : refaire le journal même s'il est déjà déposé."
         type: boolean
         default: false
       jours:
-        description: "Mode normal : jours à refaire (2026-12-23;2026-12-24), parmi les six derniers. Vide : la veille."
+        description: "Mode normal : jours à refaire (2026-12-23;2026-12-24), parmi les six derniers. Vide : la veille. Mode habitude : jours à mesurer, parmi les 28 derniers."
         type: string
         default: ""
       recherche:
@@ -34,7 +35,7 @@ concurrency:
 jobs:
   preparer:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 65
     permissions:
       contents: write
     defaults:
@@ -67,12 +68,13 @@ jobs:
           python -m pytest -q -W error
 
       - name: Lancer le préparateur
-        timeout-minutes: 38
+        timeout-minutes: 58
         working-directory: preparateur
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           PCLOUD_LIEN_DEPOT: ${{ secrets.PCLOUD_LIEN_DEPOT }}
           YOUTUBE_CLE: ${{ secrets.YOUTUBE_CLE }}
+          MEDIACLOUD_CLE: ${{ secrets.MEDIACLOUD_CLE }}
           MODE: ${{ inputs.mode }}
           RECHERCHE: ${{ inputs.recherche }}
           REFAIRE: ${{ inputs.refaire }}

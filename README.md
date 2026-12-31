@@ -2,20 +2,20 @@
 
 **De quoi tout le monde parle, et pourquoi.**
 
-Un robot relève ce que les Français ont le plus cherché la veille et les pays dont on a parlé bien plus que d'habitude, lit la presse sur ces sujets et écrit une fiche courte pour chacun. Une application Android affiche le résultat.
+Un robot lit les titres de la presse du monde entier, repère les sujets les plus repris la veille, lit les articles et écrit une fiche courte pour chacun. Une application Android affiche le résultat.
 
 ## Dans l'application
 
-- **France** : les 10 sujets les plus cherchés en France.
-- **Monde** : l'actualité des 10 pays dont la journée a été la plus inhabituelle, un sujet par pays. Les 195 pays du monde ont la même chance : chacun est comparé à son ordinaire, d'après les lectures de sa page Wikipédia et le nombre d'articles de presse. Un sujet déjà dans la liste France n'y figure pas.
+- **France** : les 10 sujets dont parlent le plus de journaux français. Les journaux d'un même groupe comptent pour un seul.
+- **Monde** : les 10 événements les plus marquants, un par pays, France comprise. Un petit pays a sa chance : le classement regarde la part de ses journaux qui en parlent, le nombre de pays où l'on en parle, une voix chacun, et le bond par rapport à son écho habituel. Un sujet déjà dans la liste France n'y figure pas.
 - **Globe et carte** : « Monde » s'ouvre sur une Terre en 3D qui tourne seule et suit le doigt, « France » sur la liste, et sa carte est à un bouton : la vue s'éloigne pour un sujet qui se passe ailleurs, puis revient, et pincer l'écran montre toute la Terre. De jour en mode clair, de nuit avec les lumières des villes en mode sombre. Une pop-up présente chaque sujet à l'endroit où il se passe ; la toucher ouvre l'article. Le bouton « Voir la liste » affiche les sujets l'un sous l'autre.
 - **Évolution** : un nouvel article porte une pastille « New » bleue ; un article déjà présent la veille, une pastille avec les places gagnées (+2, en vert) ou perdues (−1, en rouge). La fiche l'explique en toutes lettres. France et Monde sont comptés à part.
 - **Une fiche** : une photo, le fait en bref, pourquoi on en parle, un article de deux minutes, parfois une vidéo d'une minute au plus à regarder sur place, et les sources à ouvrir.
 - **Lecture suivie** : le retour, l'étoile et la place dans la liste (« France · 3 sur 10 ») restent à l'écran. En bas d'une fiche, « Article suivant » mène au sujet d'après, jusqu'à la fin de la liste.
 - **Déjà lu** : un article ouvert porte la mention « Lu » et un titre plus pâle ; l'accueil compte les articles lus.
 - **Confort** : mode sombre, clair ou identique au téléphone, et trois tailles de texte, dans les réglages.
-- **Un événement = une fiche** : un match cherché sous vingt noms et en dix langues n'apparaît qu'une fois.
-- **Recherche** : la loupe cherche dans tous les journaux reçus, dans les titres, les textes, les mots tapés et les pays.
+- **Un événement = une fiche** : un match raconté par vingt journaux en dix langues n'apparaît qu'une fois.
+- **Recherche** : la loupe cherche dans tous les journaux reçus, dans les titres, les textes et les pays.
 - **Favoris** : l'étoile d'un article le garde en entier sur le téléphone ; l'onglet « Favoris » les réunit.
 - **Calendrier** : toucher la date pour ouvrir n'importe quel journal passé.
 - **Alerte** : un message prévient quand le robot n'a pas pu préparer un journal, par exemple quand le crédit Claude est épuisé.
@@ -32,7 +32,7 @@ Quand une nouvelle version existe, un bandeau orange s'affiche en haut de l'accu
 ## Mise en route
 
 1. Dans pCloud, créer un dossier pour les journaux, puis deux liens : un **lien de dépôt** (pour y ajouter des fichiers) et un **lien de lecture**.
-2. Sur GitHub : Settings, Secrets and variables, Actions, « New repository secret ». Créer `PCLOUD_LIEN_DEPOT` (le lien de dépôt) et `ANTHROPIC_API_KEY` (une clé de la Console Claude). Pour les vidéos, ajouter `YOUTUBE_CLE` (une clé gratuite de l'API YouTube Data, voir le guide technique).
+2. Sur GitHub : Settings, Secrets and variables, Actions, « New repository secret ». Créer `PCLOUD_LIEN_DEPOT` (le lien de dépôt) et `ANTHROPIC_API_KEY` (une clé de la Console Claude). Pour les vidéos, ajouter `YOUTUBE_CLE` (une clé gratuite de l'API YouTube Data, voir le guide technique). Pour mieux couvrir la presse française, ajouter `MEDIACLOUD_CLE` (la clé d'un compte gratuit [Media Cloud](https://search.mediacloud.org)).
 3. Onglet Actions, « Préparateur », « Run workflow » : lancer `essai-pcloud`, puis `normal`.
 4. Dans l'application : Réglages, coller le lien de lecture.
 

@@ -13,83 +13,19 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, urlsplit
 
 import anthropic
+import numpy as np
 import pytest
 
-from sentinelle import actualites, articles, cli, edition, ia, lieux, pays, redaction, tendances
-from sentinelle.articles import Article, Presse, Photo
+from sentinelle import articles, cli, edition, ia, lieux, monde, presse_france, presse_mondiale, redaction, sens, tri
+from sentinelle.articles import Article, Lien, Presse, Photo
 from sentinelle.attente import Attente
 from sentinelle.etat import Etat, charger, enregistrer
-from sentinelle.tendances import Refus, Sujet, Tendance
+from sentinelle.presse_mondiale import Titre
+from sentinelle.redaction import Evenement
 from sentinelle.youtube import Video, YouTube
 
 JOUR = date(2026, 12, 23)
 MAINTENANT = datetime(2026, 12, 24, 2, tzinfo=timezone.utc)
-
-
-@pytest.fixture(autouse=True)
-def sans_presse(monkeypatch):
-    """Aucun test ne lit la vraie presse : `cli` ne reçoit aucune actualité du monde."""
-    monkeypatch.setattr(cli, "mesurer", lambda jour, historique: ([], {}))
-    monkeypatch.setattr(cli, "actualites", SimpleNamespace(collecter=lambda *_: {}, reperer=lambda *_: []))
-
-
-def page_trends(*lignes, debut=datetime(2026, 12, 23, 12, tzinfo=timezone.utc)):
-    donnees = [None, [[nom, None, "FR", [int(debut.timestamp())], None, None, volume, None, 100, liees] for nom, volume, liees in lignes]]
-    return f"<script>AF_initDataCallback({{key: 'ds:0', hash: '2', data:{json.dumps(donnees)}, sideChannel: {{}}}});</script>"
-
-
-# --- Tendances ---
-
-
-def test_extraire_lit_nom_volume_et_recherches_liees():
-    assert tendances.extraire(page_trends(("pantin", 2000, ["jumelles"])), "FR", JOUR) == [Tendance("FR", "pantin", 2000, ("jumelles",))]
-
-
-@pytest.mark.parametrize(("heure_utc", "garde"), [
-    (datetime(2026, 12, 22, 22, 59, tzinfo=timezone.utc), False), (datetime(2026, 12, 22, 23, tzinfo=timezone.utc), True),
-    (datetime(2026, 12, 23, 22, 59, tzinfo=timezone.utc), True), (datetime(2026, 12, 23, 23, tzinfo=timezone.utc), False),
-])
-def test_seules_les_tendances_nees_ce_jour_la_sont_gardees(heure_utc, garde):
-    assert bool(tendances.extraire(page_trends(("a", 1, None), debut=heure_utc), "FR", JOUR)) is garde
-
-
-def test_page_changee_est_signalee():
-    with pytest.raises(tendances.ErreurTendances):
-        tendances.extraire("<html></html>", "FR", JOUR)
-
-
-def test_google_qui_refuse_est_relance_puis_abandonne():
-    reponses, attentes = iter([Refus("302"), OSError("panne")]), []
-
-    def lire(_):
-        if e := next(reponses, None):
-            raise e
-        return page_trends(("pantin", 100, None))
-
-    assert [t.nom for t in tendances.collecter(JOUR, attentes.append, lire)["FR"]] == ["pantin"]
-    assert attentes == [tendances.REPOS, 2 * tendances.REPOS]
-    reponses = iter([Refus("302")] * 3)
-    with pytest.raises(tendances.ErreurTendances):
-        tendances.collecter(JOUR, attentes.append, lire)
-
-
-def test_plusieurs_jours_sont_lus_en_une_fois():
-    veille, lus = date(2026, 12, 22), []
-
-    def lire(lieu):
-        lus.append(lieu)
-        ligne = lambda nom, jour: [nom, None, "", [int(datetime(2026, 12, jour, 12, tzinfo=timezone.utc).timestamp())], None, None, 100, None, 100, []]
-        return f"AF_initDataCallback({{key: 'ds:0', data:{json.dumps([None, [ligne('a', 22), ligne('b', 23)]])}, sideChannel"
-
-    lu = tendances.collecter_jours([veille, JOUR], lambda _: None, lire)
-    assert lus == ["FR"] and [[t.nom for t in lu[j]["FR"]] for j in (veille, JOUR)] == [["a"], ["b"]]
-    with pytest.raises(tendances.ErreurTendances):
-        tendances.collecter_jours([JOUR, date(2026, 12, 21)], lambda _: None, lire)
-
-
-def test_reunir_ignore_accents_et_majuscules():
-    [s] = tendances.reunir({"FR": [Tendance("FR", "Météo", 100)], "BE": [Tendance("BE", "meteo", 50)]})
-    assert s.volumes == {"FR": 100, "BE": 50}
 
 
 # --- Articles ---
@@ -334,10 +270,9 @@ def test_youtube_s_arrete_au_premier_refus_mais_pas_apres_une_panne():
 class FausseIa:
     """Répond selon la demande ; `fiches` : nom de l'événement -> fiche ou liste de fiches successives."""
 
-    def __init__(self, groupes=None, fiches=None, doublons=(), suites=(), sans_preuve=(), enquete=(), logos=(), faits=()):
-        self.groupes, self.fiches, self.doublons, self.ecrites = groupes, fiches or {}, list(doublons), []
-        self.suites, self.sans_preuve, self.enquete, self.logos = suites, sans_preuve, enquete, logos
-        self.faits = faits
+    def __init__(self, fiches=None, doublons=(), suites=(), logos=(), tri=()):
+        self.fiches, self.doublons, self.ecrites = fiches or {}, list(doublons), []
+        self.suites, self.logos, self.tri = suites, logos, tri
 
     def demander(self, systeme, message, schema, images=()):
         if schema is redaction.SCHEMA_PHOTO:
@@ -346,23 +281,12 @@ class FausseIa:
             bonnes = [i for i, (_, contenu) in enumerate(images, 1) if contenu not in self.logos]
             avis = [{"numero": i, "montre": "x", "convient": i in bonnes} for i in range(1, len(images) + 1)]
             return {"images": avis, "choix": bonnes[0] if bonnes else 0}
-        if schema is actualites.SCHEMA_FAITS:
-            if self.faits is None:
-                raise ia.ErreurIA("panne")
-            return {"faits": list(self.faits)}
+        if schema is tri.SCHEMA_TRI:
+            return {"evenements": list(self.tri)}
         if schema is redaction.SCHEMA_SUITES:
             if self.suites is None:
                 raise ia.ErreurIA("panne")
             return {"suites": [{"hier": h, "aujourdhui": a} for h, a in self.suites]}
-        if schema is redaction.SCHEMA_ENQUETE:
-            return {"recherches": [{"requete": r, "langue": l} for r, l in self.enquete]}
-        if schema is redaction.SCHEMA_PREUVES:
-            if self.sans_preuve is None:
-                raise ia.ErreurIA("panne")
-            articles_ = re.findall(r"^(\d+)\. Tapé .*\n.*\n.*\n   Article : (.*?) — ", message, re.MULTILINE)
-            return {"sujets": [{"numero": int(n), "preuve": "rien", "prouve": titre not in self.sans_preuve} for n, titre in articles_]}
-        if schema is redaction.SCHEMA_GROUPES:
-            return self.groupes or {"evenements": [], "pratiques": []}
         if schema is redaction.SCHEMA_DOUBLONS:
             return {"groupes": self.doublons.pop(0) if self.doublons else []}
         nom = message.splitlines()[0].removeprefix("SUJET : ")
@@ -395,33 +319,12 @@ class FaussePresse:
     def illustrations(self, theme):
         return [self._libre] if theme == "stadium" else []
 
-    def lire(self, recherches, maintenant):
+    def lire(self, recherches, maintenant, connus=()):
         return [] if recherches[0][0] in self.sans else [Article("https://a.fr", "T", "a.fr", "texte")]
 
 
-def groupe(numeros, nom, mots_cles=(), pays=""):
-    return {"numeros": numeros, "nom": nom, "recherche_fr": nom, "recherche_origine": nom, "langue_origine": "ar", "mots_cles": list(mots_cles), "pays": pays}
-
-
-def test_un_match_sous_plusieurs_noms_fait_un_seul_evenement():
-    sujets = [Sujet("al-ahli vs al-nassr", {"IN": 500, "FR": 20}), Sujet("الأهلي ضد النصر", {"SA": 300}), Sujet("programme tv", {"FR": 90}), Sujet("oublié", {"FR": 5})]
-    reponse = {"evenements": [groupe([1, 2, 2, 99], "Finale")], "pratiques": [{"numeros": [3, 1], "raison": "programme télé"}]}
-    evenements, ecartes = redaction.regrouper(FausseIa(reponse), sujets, JOUR)
-    assert [e.nom for e in evenements] == ["Finale", "oublié"]
-    assert evenements[0].volumes == {"IN": 500, "FR": 20, "SA": 300}
-    assert evenements[0].requetes[:2] == [("Finale", "fr"), ("Finale", "ar")]
-    assert ecartes == [{"nom": "programme tv", "volume": 90, "raison": "programme télé"}]
-
-
-def test_les_petites_formulations_rejoignent_leur_evenement():
-    reponse = {"evenements": [groupe([1], "Mort de Clint Eastwood", ["Clint Eastwood", "mule"])], "pratiques": []}
-    petits = [Sujet("clint eastwood dödsorsak", {"SE": 50}), Sujet("la mule", {"FR": 9}), Sujet("scott eastwood", {"AR": 9})]
-    [e], _ = redaction.regrouper(FausseIa(reponse), [Sujet("josey wales", {"FR": 100})], JOUR, petits)
-    assert e.volumes == {"FR": 100, "SE": 50}
-
-
 def sujets_france(nombre):
-    return [Sujet(f"s{i}", {"FR": 1000 - i}) for i in range(nombre)]
+    return [Evenement(f"s{i}", [(f"s{i}", "fr")], journaux=1000 - i) for i in range(nombre)]
 
 
 def test_un_sujet_ecarte_laisse_sa_place_au_suivant():
@@ -442,21 +345,23 @@ def test_un_journal_sans_assez_de_tours_ne_contient_que_des_fiches_ecrites(monke
 def test_deux_fiches_sur_la_meme_histoire_n_en_font_qu_une():
     e = edition.preparer(FausseIa(doublons=[[[1, 3]]]), FaussePresse(), sujets_france(12), JOUR, MAINTENANT)
     assert [x.nom for x in e.france()] == ["s0", "s1", *(f"s{i}" for i in range(3, 11))]
-    assert e.france()[0].france == 1998
+    assert e.france()[0].journaux == 1000
 
 
-# --- Pays les plus anormaux ---
+# --- Presse mondiale ---
 
 
-def releve(url, *lignes):
-    if "wikimedia" in url:
-        return gzip.compress("".join(f"{ligne}\n" for ligne in lignes).encode())
+def ligne_gdelt(site, titre, *lieux_, url="https://x.org/a"):
+    c = [""] * 27
+    c[3], c[4], c[26] = site, url, f"<PAGE_TITLE>{titre}</PAGE_TITLE>"
+    c[10] = ";".join(f"4#Ville#{code}#A#B#1#2#3#4" for code in lieux_)
+    return "\t".join(c)
+
+
+def releve(*lignes):
     tampon = io.BytesIO()
     with zipfile.ZipFile(tampon, "w") as archive:
-        colonnes = [["x"] * 61 for _ in lignes]
-        for c, (code, articles_, adresse) in zip(colonnes, lignes):
-            c[53], c[33], c[60] = code, str(articles_), adresse
-        archive.writestr("a.csv", "\n".join("\t".join(c) for c in colonnes))
+        archive.writestr("a.csv", "\n".join(lignes))
     return tampon.getvalue()
 
 
@@ -464,176 +369,225 @@ def absent(url):
     raise urllib.error.HTTPError(url, 404, "absent", None, io.BytesIO())
 
 
-def test_les_lectures_de_chaque_heure_s_additionnent_ordinateur_et_mobile():
-    def lire(url):
-        if url.endswith(("-220000.gz", "-230000.gz")):  # pas encore parues à 3 h
-            absent(url)
-        return releve(url, "commons.m Cuba 9 0", "en Cuba 5 0", "en Cubana 7 0", "en.m Cuba 2 0", "fr Géorgie_(pays) 3 0")
-
-    lu = pays.lire_lectures(JOUR, lire, lambda _: None)
-    assert (lu["en"]["CU"], lu["fr"]["GE"], lu["en"]["FR"]) == (7 * 22, 3 * 22, 0)
-    with pytest.raises(pays.ErreurMesures):
-        pays.lire_lectures(JOUR, absent, lambda _: None)
+def test_un_titre_connait_le_pays_du_journal_et_celui_du_fait():
+    lus = list(presse_mondiale.lire_releve(releve(
+        ligne_gdelt("lefigaro.fr", "Frappes sur l&#x27;&icirc;le de Cuba - Le Figaro", "CU", "CU", "US"),
+        ligne_gdelt("lefigaro.fr", "Un sommet entre trois pays voisins", "CU", "US", "FR"),
+        ligne_gdelt("site-inconnu.zz", "Un titre assez long pour compter", "CU"), ligne_gdelt("lefigaro.fr", "Trop court", "CU"),
+    )))
+    assert [(t.texte, t.lecteur, t.lieu) for t in lus] == [("Frappes sur l'île de Cuba", "FR", "CU"), ("Un sommet entre trois pays voisins", "FR", "")]
 
 
-def test_un_article_compte_une_fois_par_pays():
+def test_une_depeche_reprise_mot_pour_mot_ne_compte_qu_une_fois():
     urls = []
 
     def lire(url):
         urls.append(url)
-        return releve(url, ("CU", 1, "https://a.com/x"), ("CU", 3, "https://a.com/y"), ("CU", 1, "https://a.com/x"), ("UP", 1, "https://a.com/x"), ("", 1, "https://b.com"))
+        return releve(ligne_gdelt("lefigaro.fr", "La crue menace la capitale", "UY"), ligne_gdelt("elpais.com", "LA CRUE menace la capitale !", "UY"))
 
-    assert pays.lire_presse(JOUR, lire) == ({"CU": 2, "UA": 1}, 3, {"CU": ["https://a.com/y", "https://a.com/x"], "UA": ["https://a.com/x"]})
-    assert len(urls) == 96 and min(urls).endswith("/20261223001500.export.CSV.zip") and max(urls).endswith("/20261224000000.export.CSV.zip")
-
-
-def mesures(facteurs=None, heures=1.0, articles_=None):
-    """Une journée ordinaire : 1 000 lectures et 10 articles par pays, sauf exceptions."""
-    lectures = {langue: {p: round(1000 * heures * (facteurs or {}).get(p, 1)) for p in pays.PAYS} for langue in pays.LANGUES}
-    parus = dict.fromkeys(pays.PAYS, 10) | (articles_ or {})
-    return pays.Mesures(lectures, parus, sum(parus.values()))
+    [t] = presse_mondiale.collecter(JOUR, lire, lambda _: None)
+    assert (t.site, t.lieu) == ("lefigaro.fr", "UY") and len(set(urls)) == 192
+    assert min(urls).endswith("/20261223000000.gkg.csv.zip") and max(urls).endswith("/20261223234500.translation.gkg.csv.zip")
+    with pytest.raises(presse_mondiale.ErreurPresse):
+        presse_mondiale.collecter(JOUR, absent, lambda _: None)
 
 
-def test_un_pays_n_est_compare_qu_a_lui_meme():
-    avant = [mesures({"US": 100}, articles_={"US": 5000}) for _ in range(42)]
-    # Les États-Unis sont toujours lus cent fois plus : rien d'anormal. Une journée incomplète touche tous les pays.
-    rangs = pays.classer(mesures({"US": 100, "UY": 2, "TD": 1.5}, 0.9, {"US": 5000, "UY": 30, "TD": 10}), avant)
-    assert [r.pays for r in rangs[:2]] == ["UY", "TD"] and len(rangs) == 195
-    assert rangs[0].lectures == pytest.approx(2, rel=0.01) and (rangs[0].articles, rangs[0].articles_habitude) == (30, 10)
-    assert abs(next(r.indice for r in rangs if r.pays == "US")) < 0.2
-    with pytest.raises(pays.ErreurMesures):
-        pays.classer(mesures(), avant[:5])
+def test_un_grand_pays_n_a_pas_plus_de_voix_qu_un_petit():
+    titres = [Titre(f"t{i}", f"s{j}.com", "u", "US", "CU") for j in range(50) for i in range(100 - j)] + [Titre("t", "td.com", "u", "TD", "CU"), Titre("t", "td.com", "u", "TD")]
+    gardes = presse_mondiale.equilibrer(titres)
+    assert len(gardes) == presse_mondiale.JOURNAUX_PAYS * presse_mondiale.TITRES_JOURNAL + 1
+    assert [t.texte for t in gardes if t.site == "s0.com"][-1] == "t97"  # répartis sur toute la journée
 
 
-def test_les_mesures_du_jour_servent_d_habitude_aux_suivants(tmp_path, monkeypatch):
-    historique, lues = pays.Historique(tmp_path), []
-    for i in range(1, 31):
-        historique.garder(JOUR - timedelta(i), mesures())
-    m = mesures({"KI": 3})
-    monkeypatch.setattr(pays, "lire_presse", lambda jour: (m.articles, m.total, {"KI": ["u"]}))
-    monkeypatch.setattr(pays, "lire_lectures", lambda jour: lues.append(jour) or m.lectures)
-    for _ in range(2):  # un journal refait ne relit pas Wikipédia
-        rangs, adresses = pays.mesurer(JOUR, historique)
-        assert rangs[0].pays == "KI" and adresses == {"KI": ["u"]}
-    assert lues == [JOUR] and historique.lire(JOUR) == m
+def test_chaque_pays_a_un_nom():
+    assert len(presse_mondiale.PAYS) == 195 and presse_mondiale.nom("GE", "fr") == "Géorgie"
+    assert set(presse_mondiale.JOURNAUX.values()) <= presse_mondiale.PAYS.keys()
 
 
-def test_chaque_pays_a_un_nom_et_une_page_dans_chaque_langue():
-    assert len(pays.PAYS) == 195 and all(fiche_[langue] for fiche_ in pays.PAYS.values() for langue in pays.LANGUES)
-    assert (pays.nom("GE", "fr"), pays.nom("GE", "en")) == ("Géorgie", "Georgia")
+# --- Regroupement et classement ---
 
 
-# --- Actualité de ces pays ---
+def faux_sens(textes):
+    """Le premier mot du titre fait son sens."""
+    mots = sorted({t.split()[0] for t in textes})
+    return np.eye(max(len(mots), 1), dtype="float32")[[mots.index(t.split()[0]) for t in textes]]
 
 
-def rang(code, indice):
-    return pays.Rang(code, indice, 2.0, 9, 3.0)
+def test_les_titres_de_meme_sens_sont_reunis():
+    a, b, c = np.eye(3, dtype="float32")
+    proche = (a + 0.5 * b) / np.linalg.norm(a + 0.5 * b)
+    assert sorted(map(sorted, sens.grouper(np.array([a, c, proche, b, a])))) == [[0, 2, 4], [1], [3]]
+    assert sens.grouper(np.zeros((0, 3), "float32")) == []
 
 
-def flux_bing(*titres):
-    articles_ = "".join(f"<item><title>{t}</title><pubDate>{d}</pubDate></item>" for t, d in titres)
-    return f"<rss><channel>{articles_}</channel></rss>"
+def test_la_formule_donne_sa_chance_a_un_petit_pays():
+    tchad, etats_unis = monde.score(4, 5, 24, 190, 4), monde.score(200, 1000, 160, 190, 150)
+    assert (round(tchad, 2), round(etats_unis, 2)) == (0.72, 0.37)
+    assert monde.score(0, 0, 0, 190, 50) == 0 and monde.score(5, 5, 190, 190, 0) < 1
 
 
-def test_la_presse_du_jour_est_lue_page_apres_page():
-    pages = {
-        "1": flux_bing(("trop tard", "Wed, 23 Dec 2026 23:30:00 GMT"), ("Coup d’État", "Wed, 23 Dec 2026 20:00:00 GMT")),
-        "11": flux_bing(("COUP D’ÉTAT", "Wed, 23 Dec 2026 01:00:00 GMT"), ("minuit", "Tue, 22 Dec 2026 23:00:00 GMT"), ("sans date", "?")),
-        "21": flux_bing(("avant", "Tue, 22 Dec 2026 22:00:00 GMT")),
-    }
-    lues = []
+def test_un_evenement_se_mesure_a_l_habitude_du_pays():
+    def titres(mot, lieu, lecteurs):
+        return [Titre(f"{mot} {p}", f"{p}.com", "u", p, lieu) for p in lecteurs]
 
-    def lire(url):
-        q = parse_qs(urlsplit(url).query)
-        [filtre], [premier] = q["qft"], q["first"]
-        if q["q"] == ["Vanuatu"] or q["setlang"] == ["en"]:
+    lecteurs = ["TD", "US", "DE", "ES", "IT", "JP", "BR"]
+    lus = titres("crue", "TD", lecteurs) + titres("procès", "US", lecteurs) + titres("loi", "US", ["US", "DE"]) + titres("seul", "TD", ["TD"])
+    faits, echos = monde.classer(lus, faux_sens, {"TD": 0, "US": 20})
+    assert [(f.pays, f.journaux, f.etranger) for f in faits] == [("TD", 1, 6), ("US", 1, 6), ("US", 1, 1)]
+    assert (echos["TD"], echos["US"], echos["FR"], len(echos)) == (6, 6, 0, 195)
+
+
+def test_l_habitude_est_la_mediane_des_jours_precedents(tmp_path):
+    echos = monde.Echos(tmp_path)
+    for i, n in ((0, 99), (1, 2), (3, 4)):
+        echos.garder(JOUR - timedelta(i), {"TD": n})
+    with pytest.raises(presse_mondiale.ErreurPresse):
+        echos.habitudes(JOUR)
+    echos.garder(JOUR - timedelta(5), {"TD": 30})
+    assert (echos.habitudes(JOUR)["TD"], echos.habitudes(JOUR)["FR"]) == (4, 0)
+
+
+# --- Presse française ---
+
+
+def francais(texte, site):
+    return Titre(texte, site, f"https://www.{site}/{len(texte)}", "FR")
+
+
+def test_les_flux_rss_et_atom_sont_lus_au_jour_de_paris():
+    rss = """<rss><channel><item><title><![CDATA[Un titre assez long | Le Monde]]></title><link>https://www.lemonde.fr/a</link>
+      <pubDate>Tue, 22 Dec 2026 23:30:00 +0000</pubDate></item><item><title>Un autre titre sans date</title><link>https://a.fr/b</link></item></channel></rss>"""
+    atom = """<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Un titre venu d'Atom</title><link href="https://b.fr/c"/><updated>2026-12-23T10:00:00Z</updated></entry></feed>"""
+    assert [(t.texte, t.site, j) for t, j in presse_france.lire_flux(rss)] == [("Un titre assez long", "lemonde.fr", JOUR)]
+    assert [(t.url, j) for t, j in presse_france.lire_flux(atom)] == [("https://b.fr/c", JOUR)]
+
+
+def test_un_flux_en_panne_n_arrete_pas_les_autres(monkeypatch):
+    monkeypatch.setattr(presse_france, "FLUX", ["https://a.fr/rss", "https://b.fr/rss", "https://c.fr/rss"])
+    item = "<rss><item><title>Un titre assez long</title><link>https://c.fr/x</link><pubDate>Wed, 23 Dec 2026 10:00:00 GMT</pubDate></item></rss>"
+    pages = {"https://a.fr/robots.txt": "User-agent: *\nDisallow: /", "https://a.fr/rss": item, "https://b.fr/robots.txt": "", "https://b.fr/rss": "<html>", "https://c.fr/robots.txt": "", "https://c.fr/rss": item}
+    lus = presse_france.collecter_flux([JOUR], lire=pages.__getitem__)
+    assert [t.site for t in lus[JOUR]] == ["c.fr"]
+
+
+def test_media_cloud_est_lu_page_par_page_et_garde_ce_qu_il_a_lu():
+    pages = [{"stories": [{"title": f"Un titre assez long {i}", "url": f"https://a.fr/{i}"}], "pagination_token": f"p{i}"} for i in range(2)]
+    demandes, pauses = [], []
+
+    def ouvrir(requete, timeout):
+        demandes.append(requete)
+        if len(demandes) > 2:
             raise OSError("panne")
-        lues.append((filtre, premier))
-        return pages.get(premier, flux_bing()) if filtre == actualites.PAR_DATE else flux_bing(("Pluies", "Wed, 23 Dec 2026 10:00:00 GMT"))
+        return io.BytesIO(json.dumps(pages[len(demandes) - 1]).encode())
 
-    rangs = [rang("FR", 9), rang("NE", 5), rang("VU", 4)]
-    assert actualites.collecter(JOUR, rangs, {}, lire, MAINTENANT, lambda _: None) == {"NE": ["Pluies | ", "Coup d’État | ", "minuit | "]}
-    # Le premier filtre s'arrête quand une page n'apporte rien, le tri par date quand il passe la veille.
-    assert lues == [(actualites.DERNIER_JOUR, "1"), (actualites.DERNIER_JOUR, "11"), *((actualites.PAR_DATE, n) for n in ("1", "11", "21"))]
-    lues.clear()
-    actualites.collecter(date(2026, 12, 20), rangs, {}, lire, MAINTENANT, lambda _: None)
-    assert lues[0] == (actualites.DERNIERE_SEMAINE, "1")
+    lus = presse_france.collecter_media_cloud(JOUR, "secret", pauses.append, ouvrir)
+    assert [t.url for t in lus] == ["https://a.fr/0", "https://a.fr/1"] and len(demandes) == 4
+    assert "pagination_token=p0" in demandes[1].full_url and "secret" not in demandes[1].full_url
+    assert demandes[0].get_header("Authorization") == "Token secret" and set(pauses) == {presse_france.PAUSE}
+    assert presse_france.collecter_media_cloud(JOUR, "", pauses.append, ouvrir) == [] and len(demandes) == 4
 
 
-def test_bing_qui_refuse_est_relance_plus_tard():
-    reponses, attentes = iter(["<html><br>refus", "<html><br>refus"]), []
-    lire = lambda url: next(reponses, flux_bing(("Marée", "Wed, 23 Dec 2026 10:00:00 GMT")))
-    titres = actualites._titres("Kiribati", "fr", JOUR, (actualites.PAR_DATE,), lambda url: actualites._flux(url, lire, attentes.append))
-    assert titres == ["Marée | "] and attentes == [*actualites.ATTENTES]
+def test_les_journaux_d_un_meme_groupe_comptent_une_fois():
+    titres = [francais("Budget voté", s) for s in ("dna.fr", "lalsace.fr", "leprogres.fr")] + [francais("Tempête en vue", s) for s in ("lemonde.fr", "liberation.fr")]
+    titres.append(francais("Tempête en vue", "lemonde.fr"))
+    sujets = presse_france.classer(titres, faux_sens)
+    assert [(s.journaux, len(s.titres)) for s in sujets] == [(2, 2), (1, 3)]
+    assert presse_france.classer([], faux_sens) == []
 
 
-def test_le_titre_se_lit_dans_l_adresse():
-    assert actualites.titres_des_adresses([
-        "https://www.mercopress.com/2026/12/28/uruguay-floods-600-displaced", "https://a.com/news/4f591f6128804fdc9eb30c97fb2782ad", "https://b.com/world",
-        "https://c.co.uk/news/26848993.student-movement-declares-winner/",
-    ]) == ["uruguay floods 600 displaced | mercopress.com", "student movement declares winner | c.co.uk"]
+# --- Tri par l'IA ---
 
 
-def fait(code, nom, importance=3, ou=None, reaction=False):
-    return {"pays": code, "nom": nom, "pays_du_fait": ou or code, "reaction": reaction, "importance": importance, "recherche_fr": nom, "recherche_origine": "x", "langue_origine": "EN"}
+def trie(numeros, nom, pays="", **autres):
+    return {
+        "numeros": numeros, "nom": nom, "evenement": True, "pays_du_fait": pays, "reaction": False, "importance": 3,
+        "recherche_fr": nom, "recherche_origine": "x", "langue_origine": "EN", "mots_tapes": [nom, " ", "b", "c"],
+    } | autres
 
 
-RANGS = [rang("CU", 6.0), rang("PA", 3.0), rang("UY", 2.0)]
-FAITS = [
-    fait("PA", "évacuation", 5, "CU"), fait("PA", "médiation", 3, reaction=True), fait("UY", "boissons", 2), fait("UY", "crue"), fait("CU", "exil"),
-    fait("CU", "frappes", 5), fait("ZZ", "inconnu", 5),
-]
+def test_les_groupes_reunis_par_l_ia_additionnent_leurs_journaux():
+    sujets = [presse_france.Sujet(len(sites), tuple(francais(t, s) for s in sites)) for t, sites in (
+        ("budget", ["a.fr", "b.fr", "c.fr"]), ("horoscope", ["a.fr", "b.fr"]), ("loi", ["c.fr", "d.fr"]), ("tempête", ["a.fr"]),
+    )]
+    client = FausseIa(tri=[trie([2], "Horoscope", evenement=False), trie([4, 4, 9], "Tempête"), trie([1, 3], "Budget", "fr")])
+    evenements = tri.trier_france(client, sujets, JOUR)
+    assert [(e.nom, e.journaux, e.monde) for e in evenements] == [("Budget", 4, False), ("Tempête", 1, False)]
+    assert evenements[0].requetes == [("Budget", "fr"), ("x", "en")] and evenements[0].mots == ["Budget", "b"]
+    assert [l.site for l in evenements[0].liens] == ["a.fr", "b.fr", "c.fr", "d.fr"]
+    assert tri.trier_france(client, [], JOUR) == []
 
 
-def test_seuls_les_faits_marquants_du_pays_lui_meme_sont_gardes():
-    evenements = actualites.reperer(FausseIa(faits=FAITS), {r.pays: ["t"] for r in RANGS}, RANGS, JOUR)
-    assert [(e.pays, e.nom, e.indice) for e in evenements] == [("CU", "frappes", 6.0), ("CU", "exil", 6.0), ("UY", "crue", 2.0)]
-    assert evenements[2].requetes == [("crue", "fr"), ("x", "en")] and all(e.monde for e in evenements)
+def fait(pays_, note, *sites):
+    return monde.Fait(pays_, note, 1, 9, tuple(Titre(f"titre {pays_}", s, f"https://{s}", "US") for s in sites))
+
+
+def evenements_du_monde(*reponses):
+    faits = [fait("US", 0.9, "a.com"), fait("CU", 0.8, "b.com"), fait("PA", 0.7, "c.com"), fait("UY", 0.6, "d.com"), fait("FR", 0.5, "e.com")]
+    return tri.trier_monde(FausseIa(tri=reponses), faits, JOUR)
+
+
+def test_seuls_les_faits_marquants_sont_gardes_au_score_de_leur_pays():
+    evenements = evenements_du_monde(
+        trie([1, 2], "frappes", "CU", importance=5), trie([3], "évacuation", "PA", reaction=True), trie([4], "boissons", "UY", importance=2), trie([5], "grève", "FR"),
+    )
+    assert [(e.nom, e.pays, e.score, e.pays_echo) for e in evenements] == [("frappes", "CU", 0.8, 9), ("grève", "FR", 0.5, 9)]
+    assert {l.site for l in evenements[0].liens} == {"a.com", "b.com"} and all(e.monde for e in evenements)
+
+
+def test_un_fait_grave_sur_place_n_est_pas_une_simple_reaction():
+    [e] = evenements_du_monde(trie([4], "violences", "UY", importance=4, reaction=True))
+    assert e.nom == "violences"
+
+
+def test_un_pays_ne_prend_pas_toutes_les_places_soumises_a_l_ia():
+    vus = []
+
+    class Note(FausseIa):
+        def demander(self, systeme, message, schema, images=()):
+            vus.append(message)
+            return {"evenements": []}
+
+    tri.trier_monde(Note(), [fait("US", 0.9, "a.com")] * 9 + [fait("TD", 0.1, "b.com")], JOUR)
+    assert vus[0].count("US États-Unis") == tri.PAR_PAYS and "TD Tchad" in vus[0]
+
+
+def test_les_articles_connus_sont_lus_avant_toute_recherche():
+    web = FauxWeb({}, {"https://a.fr/1": texte_long("a")})
+    [article] = Presse(web).lire([], MAINTENANT, [Lien("https://a.fr/1", "T", "a.fr")])
+    assert (article.site, article.titre) == ("a.fr", "T")
 
 
 def test_le_gras_ne_sort_pas_de_l_article():
     ecrite = fiche("La **crue**", en_bref="Le **fleuve** monte.", article=["**a**", "b", "c"])
     lue = redaction.ecrire(
-        FausseIa(fiches={"crue": ecrite}), redaction.Evenement("crue", {}, [], pays="UY", monde=True),
+        FausseIa(fiches={"crue": ecrite}), Evenement("crue", pays="UY", monde=True),
         FaussePresse().lire([("x", "fr")], MAINTENANT), JOUR,
     )
     assert (lue["titre"], lue["en_bref"], lue["article"][0]) == ("La crue", "Le fleuve monte.", "**a**")
 
 
-def test_un_fait_grave_sur_place_n_est_pas_une_simple_reaction():
-    [e] = actualites.reperer(FausseIa(faits=[fait("UY", "violences", 4, reaction=True)]), {"UY": ["t"]}, RANGS, JOUR)
-    assert e.nom == "violences"
+def journal_du_monde(client, sans=()):
+    actus = [Evenement(n, [(n, "fr")], pays=p, monde=True, score=s) for n, p, s in (("crue", "UY", 0.3), ("frappes", "CU", 0.9), ("grève", "FR", 0.5), ("exil", "CU", 0.4))]
+    return edition.preparer(client, FaussePresse(sans=sans), [*sujets_france(1), *actus], JOUR, MAINTENANT)
 
 
-def test_une_ia_en_panne_laisse_le_journal_sans_ces_actualites():
-    assert actualites.reperer(FausseIa(faits=None), {"CU": ["t"]}, RANGS, JOUR) == []
-
-
-def journal_du_monde(client, sans=(), france=1):
-    actus = actualites.reperer(client, {r.pays: ["t"] for r in RANGS}, RANGS, JOUR)
-    return edition.preparer(client, FaussePresse(sans=sans), sujets_france(france), JOUR, MAINTENANT, actualites=actus)
-
-
-def test_le_monde_suit_le_classement_des_pays_avec_un_sujet_chacun():
-    e = journal_du_monde(FausseIa(faits=FAITS, sans_preuve=("frappes",)))
-    assert [x.nom for x in e.monde()] == ["frappes", "crue"] and [x.nom for x in e.france()] == ["s0"]
-    lu = json.loads(edition.fichier_jour(e, JOUR, 1, MAINTENANT)[1])
-    premiere = lu["fiches"][lu["monde"][0]]
-    assert (premiere["titre"], premiere["recherches"], premiere["pays"], premiere["courbe_france"]) == ("frappes", [], [], None)
+def test_le_monde_suit_le_score_avec_un_sujet_par_pays_france_comprise():
+    e = journal_du_monde(FausseIa())
+    assert [x.nom for x in e.monde()] == ["frappes", "grève", "crue"] and [x.nom for x in e.france()] == ["s0"]
 
 
 def test_un_fait_illisible_ou_situe_ailleurs_laisse_sa_place_au_suivant_du_pays():
-    e = journal_du_monde(FausseIa(faits=FAITS, fiches={"crue": fiche("crue", lieux=["AR"])}), sans=("frappes",))
-    assert [x.nom for x in e.monde()] == ["exil"]
+    e = journal_du_monde(FausseIa(fiches={"crue": fiche("crue", lieux=["AR"])}), sans=("frappes",))
+    assert [x.nom for x in e.monde()] == ["grève", "exil"]
     assert {"nom": "crue", "volume": 0, "raison": "le fait se passe ailleurs"} in e.ecartes
 
 
-def test_un_fait_deja_dans_la_liste_france_n_est_pas_dans_le_monde():
-    e = journal_du_monde(FausseIa(faits=FAITS, doublons=[[[1, 2]]]))
-    assert [x.nom for x in e.france()] == ["s0"] and [x.nom for x in e.monde()] == ["exil", "crue"]
+def test_un_sujet_deja_dans_la_liste_france_n_est_pas_dans_le_monde():
+    e = journal_du_monde(FausseIa(doublons=[[[1, 2]]]))
+    assert [x.nom for x in e.france()] == ["s0"] and [x.nom for x in e.monde()] == ["grève", "exil", "crue"]
 
 
-def test_la_consigne_du_monde_ne_parle_pas_de_recherches():
+def test_la_consigne_dit_d_ou_vient_le_sujet():
     consignes = []
 
     class Note(FausseIa):
@@ -642,9 +596,9 @@ def test_la_consigne_du_monde_ne_parle_pas_de_recherches():
             return super().demander(systeme, message, schema, images)
 
     lus = FaussePresse().lire([("x", "fr")], MAINTENANT)
-    redaction.ecrire(Note(), redaction.Evenement("crue", {}, [], pays="UY", monde=True), lus, JOUR)
-    redaction.ecrire(Note(), redaction.Evenement("crue", {"FR": 5}, ["crue"]), lus, JOUR)
-    assert "Google" not in consignes[0] and "mercredi 23 décembre 2026" in consignes[0] and "cherché ce sujet sur Google" in consignes[1]
+    redaction.ecrire(Note(), Evenement("crue", pays="UY", monde=True), lus, JOUR)
+    redaction.ecrire(Note(), Evenement("crue"), lus, JOUR)
+    assert "Pays : UY" in consignes[0] and "mercredi 23 décembre 2026" in consignes[0] and "presse française" in consignes[1]
 
 
 # --- Comparaison avec la veille ---
@@ -661,7 +615,8 @@ def test_chaque_sujet_connait_sa_place_de_la_veille():
 def test_chaque_liste_n_est_comparee_qu_a_elle_meme(monkeypatch):
     demandes = []
     monkeypatch.setattr(edition, "suites", lambda _, hier, jour: demandes.append((hier, len(jour))) or {})
-    e = edition.preparer(FausseIa(), FaussePresse(), sujets_france(1), JOUR, MAINTENANT, actualites=[redaction.Evenement("film", {}, [], [("film", "fr")], pays="US", monde=True)])
+    film = Evenement("film", [("film", "fr")], pays="US", monde=True)
+    e = edition.preparer(FausseIa(), FaussePresse(), [*sujets_france(1), film], JOUR, MAINTENANT)
     edition.comparer(FausseIa(), e, {"france": ["w", "film"], "monde": ["z"]})
     assert demandes == [(["w", "film"], 1), (["z"], 1)]
     assert e.veille == {"france": [None], "monde": [None]}
@@ -690,7 +645,7 @@ def test_une_fiche_ecrite_dans_une_autre_langue_est_refaite_en_francais(champ):
     def version(texte):
         return fiche("X", **{champ: [texte] * 3 if champ == "article" else texte})
 
-    e, lus = redaction.Evenement("X", {"SE": 1}, ["x"]), FaussePresse().lire([("x", "fr")], MAINTENANT)
+    e, lus = Evenement("X"), FaussePresse().lire([("x", "fr")], MAINTENANT)
     client = FausseIa(fiches={"X": [version(SUEDOIS), version(FRANCAIS)]})
     assert redaction.ecrire(client, e, lus, JOUR) == version(FRANCAIS)
     assert client.ecrites == ["X", "X"]
@@ -708,7 +663,7 @@ def test_les_autres_langues_sont_reconnues(texte):
 
 def test_photo_et_video_accompagnent_la_fiche():
     def seule(numero, *photos, logos=(b"logo",)):
-        ia_ = FausseIa({"evenements": [groupe([1], "Match")], "pratiques": []}, {"Match": fiche("m", video=numero)}, logos=logos)
+        ia_ = FausseIa({"s0": fiche("m", video=numero)}, logos=logos)
         youtube = YouTube("c", FauxYouTube(["a"], detail("a")))
         e = edition.preparer(ia_, FaussePresse(photos=photos), sujets_france(1), JOUR, MAINTENANT, youtube)
         return next(iter(e.fiches.values()))
@@ -723,32 +678,11 @@ def test_photo_et_video_accompagnent_la_fiche():
     assert seule(9)["video"] is None and seule(0)["image"] == seule(0, logo)["image"] == libre
 
 
-def test_un_sujet_sans_lien_prouve_est_explique_par_la_presse_francaise():
-    lus = []
-
-    class Presse_(FaussePresse):
-        def lire(self, recherches, maintenant):
-            lus.append(list(recherches))
-            return super().lire(recherches, maintenant)
-
-    client = FausseIa(fiches={"séisme": [fiche("Séisme à Tokyo"), fiche("Séisme à Nice")]}, sans_preuve=("Séisme à Tokyo",),
-                      enquete=[("séisme Nice", "FR"), (" ", "fr"), ("secousse", "fr ")])
-    e = edition.preparer(client, Presse_(), [Sujet("séisme", {"FR": 9})], JOUR, MAINTENANT)
-    [seisme] = e.france()
-    assert e.fiches[id(seisme)]["titre"] == "Séisme à Nice" and not e.ecartes
-    assert lus[-1] == [("séisme Nice", "fr", "FR"), ("séisme", "fr", "FR"), ("secousse", "fr", "FR")]
-
-
 def test_une_fiche_qui_commente_ses_articles_est_reecrite_sans_etre_perdue():
     bavarde = fiche("X", pourquoi="Les articles ne disent pas pourquoi ce mot a été tapé.")
-    e, lus = redaction.Evenement("X", {"SE": 1}, ["x"]), FaussePresse().lire([("x", "fr")], MAINTENANT)
+    e, lus = Evenement("X"), FaussePresse().lire([("x", "fr")], MAINTENANT)
     assert redaction.ecrire(FausseIa(fiches={"X": [bavarde, fiche("X")]}), e, lus, JOUR) == fiche("X")
     assert redaction.ecrire(FausseIa(fiches={"X": bavarde}), e, lus, JOUR) == bavarde
-
-
-def test_un_sujet_reste_meme_si_la_seconde_enquete_echoue():
-    e = edition.preparer(FausseIa(sans_preuve=("s1",)), FaussePresse(), sujets_france(12), JOUR, MAINTENANT)
-    assert [x.nom for x in e.france()] == [f"s{i}" for i in range(10)] and not e.ecartes
 
 
 def test_la_presse_d_un_pays_est_demandee_a_bing():
@@ -756,26 +690,6 @@ def test_la_presse_d_un_pays_est_demandee_a_bing():
     Presse(web).chercher("terremoto", "es", MAINTENANT, "CO")
     q = parse_qs(urlsplit(web.demandes[0]).query)
     assert (q["mkt"], q["cc"], q["setlang"]) == (["es-CO"], ["CO"], ["es"])
-
-
-def test_une_verification_en_panne_garde_les_sujets():
-    e = edition.preparer(FausseIa(sans_preuve=None), FaussePresse(), sujets_france(3), JOUR, MAINTENANT)
-    assert len(e.france()) == 3
-
-
-def test_l_ia_juge_le_lien_avec_les_recherches_liees():
-    messages = []
-
-    class Juge:
-        def demander(self, systeme, message, schema):
-            messages.append(message)
-            return {"sujets": [{"numero": 1, "preuve": "une année", "prouve": False}, {"numero": 2, "preuve": "", "prouve": True}, {"numero": 9, "preuve": "", "prouve": False}]}
-
-    sujets = [Sujet("2027", {"BG": 5, "CO": 9}, requetes=["calendar 2027"]), Sujet("police", {"SG": 5}, requetes=["bus driver shot"])]
-    evenements, _ = redaction.regrouper(FausseIa(), sujets, JOUR)
-    assert redaction.sans_preuve(Juge(), [(e, "Titre — bref") for e in evenements], JOUR) == {0: "une année"}
-    assert "1. Tapé : 2027\n   Lié : calendar 2027\n   Pays : CO BG\n   Article : Titre — bref" in messages[0]
-    assert redaction.sans_preuve(Juge(), [], JOUR) == {} and len(messages) == 1
 
 
 def test_un_sujet_sans_aucune_photo_laisse_sa_place():
@@ -797,12 +711,11 @@ def test_une_illustration_refusee_est_remplacee_par_un_theme_plus_large():
         assert [f["image"]["url"] for f in e.fiches.values()] == ([attendue] if attendue else [])
 
 
-def test_la_fiche_dit_ou_le_fait_se_passe_et_non_ou_il_est_cherche():
+def test_la_fiche_dit_ou_le_fait_se_passe():
     client = FausseIa(fiches={"tempête": fiche("t", lieux=["us", "UK", "US", "États-Unis", "", "CA", "MX"])})
-    e = edition.preparer(client, FaussePresse(), [Sujet("tempête", {"FR": 90})], JOUR, MAINTENANT)
+    e = edition.preparer(client, FaussePresse(), [Evenement("tempête", [("tempête", "fr")], journaux=9)], JOUR, MAINTENANT)
     [f] = json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["fiches"]
     assert f["lieux"] == ["US", "GB", "CA"]
-    assert f["pays"] == ["FR"]
 
 
 def test_les_coordonnees_passent_le_controle_des_reponses():
@@ -838,16 +751,20 @@ def test_une_position_impossible_est_ignoree(monkeypatch):
 def test_la_fiche_porte_sa_position():
     londres = {"nom": "Londres", "latitude": 51.5, "longitude": -0.1}
     client = FausseIa(fiches={"a": fiche("a", lieux=["GB"], endroit=londres)})
-    e = edition.preparer(client, FaussePresse(), [Sujet("a", {"FR": 90}), Sujet("b", {"FR": 9})], JOUR, MAINTENANT)
+    e = edition.preparer(client, FaussePresse(), [Evenement("a", [("a", "fr")], journaux=90), Evenement("b", [("b", "fr")], journaux=9)], JOUR, MAINTENANT)
     assert [f["position"] for f in json.loads(edition.fichier_jour(e, JOUR, 70, MAINTENANT)[1])["fiches"]] == [londres, None]
 
 
 def test_fichiers_pour_l_application():
-    e = edition.preparer(FausseIa(), FaussePresse(), [Sujet("commun", {"FR": 50}), Sujet("français", {"FR": 80})], JOUR, MAINTENANT)
-    nom, contenu = edition.fichier_jour(e, JOUR, 1, MAINTENANT)
+    evenements = [Evenement("commun", journaux=5), Evenement("français", journaux=8, mots=["x"]), Evenement("crue", pays="UY", monde=True, score=0.5, pays_echo=7)]
+    e = edition.preparer(FausseIa(), FaussePresse(), [Evenement(**vars(x) | {"requetes": [(x.nom, "fr")]}) for x in evenements], JOUR, MAINTENANT)
+    nom, contenu = edition.fichier_jour(e, JOUR, 150, MAINTENANT)
     lu = json.loads(contenu)
-    assert nom.startswith("2026-12-23_journal-")
-    assert [lu["fiches"][i]["titre"] for i in lu["france"]] == ["français", "commun"] and lu["monde"] == []
+    assert nom.startswith("2026-12-23_journal-") and lu["pays_lus"] == 150
+    francais_, commun = (lu["fiches"][i] for i in lu["france"])
+    assert (francais_["titre"], francais_["journaux"], francais_["courbe_france"]) == ("français", 8, {"pays": "FR", "mots": ["x"]})
+    assert (commun["titre"], commun["courbe_france"]) == ("commun", None)
+    assert [(lu["fiches"][i]["titre"], lu["fiches"][i]["pays_echo"]) for i in lu["monde"]] == [("crue", 7)]
     nom, contenu = edition.fichier_index({"2026-12-22": "a", "2026-12-23": "b"}, MAINTENANT)
     assert nom == "index-20261224T020000Z.json"
     assert [j["jour"] for j in json.loads(contenu)["jours"]] == ["2026-12-23", "2026-12-22"]
@@ -917,13 +834,6 @@ def test_images_envoyees_avant_le_message_et_refus_sans_gravite(monkeypatch):
             ia.IaClaude(client, ia.Compteur(0, lambda *_: None)).demander("s", "m", SCHEMA, [("image/jpeg", JPEG)])
 
 
-def test_la_courbe_montre_les_mots_les_plus_tapes_en_france():
-    mots = [Sujet(f"m{i}", {"FR": i}) for i in range(1, 6)]
-    [e], _ = redaction.regrouper(FausseIa({"evenements": [groupe([1, 2, 3, 4, 5], "X")], "pratiques": []}), mots, JOUR)
-    assert edition._courbe(e) == {"pays": "FR", "mots": ["m5", "m4", "m3"]}
-    assert edition._courbe(redaction.Evenement("Y", {}, [])) is None
-
-
 # --- État et exécution ---
 
 
@@ -973,12 +883,12 @@ def robot(monkeypatch, tmp_path):
         def deposer(self, nom, contenu):
             deposes.append((nom, json.loads(contenu)))
 
-    def collecter(jour, _):
-        collectes.append(jour)
-        return {"FR": [Tendance("FR", f"sujet du {jour}", 10, ("lié",))]}
+    def collecter_flux(jours):
+        collectes.extend(jours)
+        return {j: [Titre(f"sujet du {j}", "a.fr", "https://a.fr", "FR")] for j in jours}
 
     def lancer(jour_du_mois, panne=None, rates=None, choisis=()):
-        def preparer(ia_, presse, sujets, jour, maintenant, youtube, titres):
+        def preparer(ia_, presse, sujets, jour, maintenant, youtube):
             if panne and (rates is None or jour.day in rates):
                 raise panne
             assert [s.nom for s in sujets] == [f"sujet du {jour}"]
@@ -995,8 +905,9 @@ def robot(monkeypatch, tmp_path):
         return [nom[:10] for nom, _ in deposes if not nom.startswith("index")]
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
-    monkeypatch.setattr(cli, "collecter", collecter)
-    monkeypatch.setattr(cli, "collecter_jours", lambda jours, _: {j: collecter(j, _) for j in jours})
+    monkeypatch.setattr(cli, "collecter_flux", collecter_flux)
+    monkeypatch.setattr(cli, "classer", lambda jour, flux, echos: (flux, []))
+    monkeypatch.setattr(cli, "trier_france", lambda _, flux, jour: [Evenement(t.texte, [(t.texte, "fr")], journaux=9) for t in flux])
     return SimpleNamespace(lancer=lancer, deposes=deposes, collectes=collectes, attente=Attente(tmp_path / "attente"))
 
 
@@ -1052,9 +963,9 @@ def test_un_echec_est_signale_a_l_application_jusqu_au_prochain_journal(robot):
 def test_chaque_plafond_a_son_alerte(robot, monkeypatch, tmp_path, depenses, raison):
     enregistrer(Etat(depenses, {}), tmp_path / "etat.json")
     client = FauxClient("{}")
-    monkeypatch.setattr(cli, "preparer", edition.preparer)
+    monkeypatch.setattr(cli, "classer", lambda jour, flux, echos: ([presse_france.Sujet(1, tuple(flux))], []))
+    monkeypatch.setattr(cli, "trier_france", tri.trier_france)
     monkeypatch.setattr(cli.anthropic, "Anthropic", lambda **_: client)
-    monkeypatch.setattr(cli, "collecter", lambda jour, _: {"FR": [Tendance("FR", "sujet", 10, ())]})
     deposes = []
     depot = SimpleNamespace(deposer=lambda nom, contenu: deposes.append(json.loads(contenu)))
     with pytest.raises(ia.PlafondAtteint):
@@ -1092,19 +1003,6 @@ def test_les_passages_d_un_meme_jour_partagent_le_plafond(robot, monkeypatch, tm
     assert charger(chemin).depenses == {"2026-11": 2.0, "2026-12": 2.2, "2026-12-26": 0.4}
 
 
-def test_les_jours_rates_sont_faits_meme_si_google_ne_repond_plus(robot, monkeypatch):
-    with pytest.raises(anthropic.APIStatusError):
-        robot.lancer(25, SANS_CREDIT)
-
-    def bloque(*_):
-        raise tendances.ErreurTendances("bloqué")
-
-    monkeypatch.setattr(cli, "collecter", bloque)
-    with pytest.raises(tendances.ErreurTendances):
-        robot.lancer(26)
-    assert [n[:10] for n, _ in robot.deposes][:1] == ["2026-12-24"]
-
-
 def test_sans_temps_les_jours_restants_attendent(robot, monkeypatch):
     with pytest.raises(anthropic.APIStatusError):
         robot.lancer(25, SANS_CREDIT)
@@ -1115,3 +1013,12 @@ def test_sans_temps_les_jours_restants_attendent(robot, monkeypatch):
 
 def test_le_credit_epuise_est_reconnu():
     assert cli.credit_epuise(SANS_CREDIT) and not cli.credit_epuise(refus_ia(500, "panne")) and not cli.credit_epuise(ValueError())
+
+
+def test_l_habitude_s_apprend_sans_ia_ni_depot(monkeypatch, tmp_path):
+    monkeypatch.setattr(presse_mondiale, "collecter", lambda jour: [Titre("crue ici", f"{p}.com", "u", p, "TD") for p in ("TD", "US", "DE")])
+    monkeypatch.setattr(cli, "Modele", lambda: faux_sens)
+    veille = cli.jour_couvert(datetime.now(timezone.utc))
+    jours = ";".join((veille - timedelta(i)).isoformat() for i in (7, 8, 9))
+    cli.executer("habitude", ia.MODELE, False, tmp_path, jours=jours)
+    assert monde.Echos(tmp_path / "donnees" / "echos").habitudes(veille)["TD"] == 2

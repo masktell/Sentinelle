@@ -1,4 +1,4 @@
-"""Une exécution du préparateur : tendances, articles, fiches, dépôt sur pCloud."""
+"""Une exécution du préparateur : presse, classement, fiches, dépôt sur pCloud."""
 from __future__ import annotations
 
 import argparse
@@ -7,26 +7,29 @@ import os
 import sys
 import time
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import anthropic
 
-from . import actualites
+from . import monde, presse_france, presse_mondiale
 from .articles import Presse
 from .attente import Attente
 from .classements import Classements
-from .pays import ErreurMesures, Historique, mesurer
 from .edition import classement, comparer, en_json, fichier_index, fichier_jour, preparer
 from .etat import charger, enregistrer
 from .ia import MODELE, TARIFS, Compteur, ErreurIA, IaClaude, PlafondAtteint, credit_epuise
 from .pcloud import DepotPcloud, ErreurDepot
-from .tendances import PARIS, ErreurTendances, collecter, collecter_jours, reunir
+from .presse_france import PARIS, collecter_flux
+from .presse_mondiale import ErreurPresse, Titre
+from .sens import Modele
+from .tri import trier_france, trier_monde
 from .youtube import YouTube
 
 RACINE = Path(__file__).resolve().parents[2]
 TEMPS_MAX = 25 * 60  # secondes ; passé ce délai, aucun autre journal n'est commencé
-MODES = ("essai-pcloud", "essai-tendances", "essai-youtube", "normal")
+MODES = ("essai-pcloud", "essai-presse", "essai-youtube", "habitude", "normal")
 
 journal = logging.getLogger(__name__)
 
@@ -40,14 +43,14 @@ def jour_couvert(maintenant: datetime) -> date:
     return maintenant.astimezone(PARIS).date() - timedelta(days=1)
 
 
-def lire_jours(texte: str, veille: date) -> list[date]:
-    """Les jours écrits « 2026-12-23;2026-12-24 ». Google ne garde que sept jours."""
+def lire_jours(texte: str, veille: date, anciennete: int = 5) -> list[date]:
+    """Les jours écrits « 2026-12-23;2026-12-24 ». Bing ne retrouve plus les articles trop anciens."""
     try:
         jours = sorted({date.fromisoformat(j.strip()) for j in texte.split(";") if j.strip()})
     except ValueError:
         raise ErreurConfiguration("Les jours s'écrivent AAAA-MM-JJ, séparés par des points-virgules.") from None
-    if jours and not veille - timedelta(days=5) <= jours[0] <= jours[-1] <= veille:
-        raise ErreurConfiguration(f"Les jours à refaire vont du {veille - timedelta(days=5)} au {veille}.")
+    if jours and not veille - timedelta(days=anciennete) <= jours[0] <= jours[-1] <= veille:
+        raise ErreurConfiguration(f"Les jours à refaire vont du {veille - timedelta(days=anciennete)} au {veille}.")
     return jours
 
 
@@ -58,19 +61,46 @@ def _secret(nom: str) -> str:
     return valeur
 
 
-def essayer_tendances(jour: date) -> None:
-    """Vérifie, sans dépense, que Google, Wikipédia et la presse répondent à cette machine."""
-    tendances = collecter(jour, time.sleep)
-    sujets = sorted(reunir(tendances), key=lambda s: -s.total)
-    journal.info("%d recherches différentes. Les plus fréquentes : %s.", len(sujets), " ; ".join(s.nom for s in sujets[:15]))
-    actualites.collecter(jour, *mesurer(jour, Historique(RACINE / "donnees" / "pays")))
+def classer(jour: date, flux: list[Titre], echos: monde.Echos) -> tuple[list[presse_france.Sujet], list[monde.Fait]]:
+    """(sujets de la presse française, événements du monde), avant l'avis de l'IA. L'écho du jour est gardé pour les suivants."""
+    habitudes = echos.habitudes(jour)
+    with ThreadPoolExecutor(1) as equipe:
+        media_cloud = equipe.submit(presse_france.collecter_media_cloud, jour, os.environ.get("MEDIACLOUD_CLE", "").strip())
+        titres = presse_mondiale.collecter(jour)
+        france = [*flux, *media_cloud.result(), *(t for t in titres if t.lecteur == presse_france.FRANCE)]
+    sens = Modele()
+    sujets = presse_france.classer(france, sens)
+    faits, echo = monde.classer(presse_mondiale.equilibrer(titres), sens, habitudes)
+    echos.garder(jour, echo)
+    return sujets, faits
+
+
+def apprendre_habitude(jours: Sequence[date], echos: monde.Echos) -> None:
+    """Mesure, sans dépense, l'écho de chaque pays pour des jours passés : de quoi connaître un jour ordinaire."""
+    for jour in jours:
+        _, echo = monde.classer(presse_mondiale.equilibrer(presse_mondiale.collecter(jour)), Modele(), {})
+        echos.garder(jour, echo)
+        journal.info("Écho du %s : %s.", jour, ", ".join(f"{p} {n}" for p, n in sorted(echo.items(), key=lambda x: -x[1])[:15]))
+
+
+def essayer_presse(jour: date) -> None:
+    """Vérifie, sans dépense, que la presse répond à cette machine, et montre les deux classements bruts."""
+    sujets, faits = classer(jour, collecter_flux([jour])[jour], monde.Echos(RACINE / "donnees" / "echos"))
+    for s in sujets[:30]:
+        journal.info("France : %d journaux | %s", s.journaux, s.titres[0].texte)
+    for f in faits[:40]:
+        journal.info("Monde : %.2f %s | %d journaux du pays, %d autres pays | %s", f.score, f.pays, f.journaux, f.etranger, f.titres[0].texte)
 
 
 def executer(mode: str, modele: str, refaire: bool, racine: Path = RACINE, recherche: str = "", jours: str = "") -> None:
     maintenant = datetime.now(timezone.utc)
-    choisis = lire_jours(jours, jour_couvert(maintenant))
-    if mode == "essai-tendances":
-        essayer_tendances(jour_couvert(maintenant))
+    veille = jour_couvert(maintenant)
+    if mode == "habitude":
+        apprendre_habitude(lire_jours(jours, veille, monde.HABITUDE), monde.Echos(racine / "donnees" / "echos"))
+        return
+    choisis = lire_jours(jours, veille)
+    if mode == "essai-presse":
+        essayer_presse(veille)
         return
     if mode == "essai-youtube":
         youtube = YouTube(_secret("YOUTUBE_CLE"))
@@ -112,24 +142,18 @@ def _preparer_journaux(
     """Le journal de la veille, puis ceux des jours ratés, du plus récent au plus ancien.
 
     Les jours choisis sont refaits du plus ancien au plus récent : chacun se compare ainsi à sa veille.
-    Les recherches de la veille sont mises à l'abri avant toute demande à l'IA. Un jour raté reste en attente.
+    Les titres des flux de la veille sont mis à l'abri avant toute demande à l'IA. Un jour raté reste en attente.
     """
-    debut, historique = time.monotonic(), Historique(donnees / "pays")
+    debut, echos = time.monotonic(), monde.Echos(donnees / "echos")
     chemin, attente, classements = donnees / "etat.json", Attente(donnees / "attente"), Classements(donnees / "classements")
     etat = charger(chemin)
     veille = jour_couvert(maintenant)
     erreur: Exception | None = None
-    if choisis:
-        for jour, tendances in collecter_jours(list(choisis), time.sleep).items():
-            attente.garder(jour, tendances)
-    elif veille.isoformat() in etat.jours and not refaire:
+    if not choisis and veille.isoformat() in etat.jours and not refaire:
         journal.info("Le journal du %s est déjà déposé.", veille)
-    elif veille not in attente.jours():
-        try:
-            attente.garder(veille, collecter(veille, time.sleep))
-        except ErreurTendances as e:
-            journal.error("Recherches du %s impossibles à relever : %s", veille, e)
-            erreur = e
+    elif a_lire := [j for j in choisis or [veille] if j not in attente.jours()]:
+        for jour, titres in collecter_flux(a_lire).items():
+            attente.garder(jour, titres)
     jours = [*sorted(choisis), *(j for j in attente.jours() if j not in choisis)]
     if jours:
         mois, aujourdhui = f"{maintenant:%Y-%m}", maintenant.astimezone(PARIS).date().isoformat()
@@ -151,7 +175,7 @@ def _preparer_journaux(
                     journal.warning("Temps écoulé : les jours restants seront faits au prochain passage.")
                     break
                 try:
-                    nom, contenu, places = _journal(ia, presse, youtube, jour, attente.lire(jour), historique, maintenant, classements.lire(jour - timedelta(days=1)))
+                    nom, contenu, places = _journal(ia, presse, youtube, jour, attente.lire(jour), echos, maintenant, classements.lire(jour - timedelta(days=1)))
                 except (PlafondAtteint, anthropic.APIError):
                     raise
                 except Exception as e:  # propre à ce jour : les autres peuvent réussir
@@ -176,25 +200,25 @@ def _preparer_journaux(
 
 
 def _journal(
-    ia: IaClaude, presse: Presse, youtube: YouTube, jour: date, tendances: dict, historique: Historique, maintenant: datetime,
+    ia: IaClaude, presse: Presse, youtube: YouTube, jour: date, flux: list[Titre], echos: monde.Echos, maintenant: datetime,
     hier: dict[str, list[str]] | None,
 ) -> tuple[str, bytes, dict[str, list[str]]]:
     """(nom, contenu, classement) du journal d'un jour, écrit comme si l'on était au plus tard à la fin du lendemain."""
     lendemain = datetime.combine(jour + timedelta(days=2), datetime.min.time(), PARIS)
-    rangs, adresses = mesurer(jour, historique)
-    faits = actualites.reperer(ia, actualites.collecter(jour, rangs, adresses), rangs, jour)
-    edition = preparer(ia, presse, reunir(tendances), jour, min(maintenant, lendemain), youtube, faits)
+    sujets, faits = classer(jour, flux, echos)
+    evenements = [*trier_france(ia, sujets, jour), *trier_monde(ia, faits, jour)]
+    edition = preparer(ia, presse, evenements, jour, min(maintenant, lendemain), youtube)
     if not edition.choisis():
-        raise ErreurTendances("Aucune fiche n'a pu être écrite.")
+        raise ErreurPresse("Aucune fiche n'a pu être écrite.")
     journal.info("Journal du %s : %d fiches France, %d Monde.", jour, len(edition.france()), len(edition.monde()))
     if hier is not None:
         comparer(ia, edition, hier)
-    return *fichier_jour(edition, jour, len(tendances), maintenant), classement(edition)
+    return *fichier_jour(edition, jour, len({t.lecteur for f in faits for t in f.titres}), maintenant), classement(edition)
 
 
 def main() -> int:
     analyse = argparse.ArgumentParser(description=__doc__)
-    analyse.add_argument("--mode", choices=MODES, default="essai-tendances")
+    analyse.add_argument("--mode", choices=MODES, default="essai-presse")
     analyse.add_argument("--modele", choices=sorted(TARIFS), default=MODELE)
     analyse.add_argument("--refaire", action="store_true", help="refait le journal du jour même s'il est déjà déposé")
     analyse.add_argument("--jours", default="", help="normal : jours à refaire, séparés par des points-virgules")
@@ -204,7 +228,7 @@ def main() -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
         executer(options.mode, options.modele, options.refaire, recherche=options.recherche, jours=options.jours)
-    except (ErreurConfiguration, ErreurDepot, ErreurTendances, ErreurMesures, ErreurIA, PlafondAtteint, anthropic.APIError) as e:
+    except (ErreurConfiguration, ErreurDepot, ErreurPresse, ErreurIA, PlafondAtteint, anthropic.APIError) as e:
         if credit_epuise(e):
             journal.error("Le crédit Claude est épuisé. Une fois rechargé, les journaux en attente seront faits au prochain passage.")
         else:
