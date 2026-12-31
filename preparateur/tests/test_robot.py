@@ -517,6 +517,17 @@ def test_les_groupes_reunis_par_l_ia_additionnent_leurs_journaux():
     assert tri.trier_france(client, [], JOUR) == []
 
 
+def test_france_un_groupe_reuni_a_tort_est_separe_et_une_anecdote_ecartee():
+    def sujet(texte, centre, *sites):
+        return presse_france.Sujet(len(sites), tuple(francais(texte, s) for s in sites), np.array(centre, "float32"))
+
+    sujets = [sujet("maire libéré", [1, 0], "a.fr"), sujet("maire relâché", [.8, .6], "b.fr"), sujet("procès", [0, 1], "c.fr", "d.fr"), sujet("chat", [0, 1], "e.fr")]
+    reponses = [[trie([1, 2, 3], "Maire"), {**trie([4], "Chat"), "importance": 1}], [trie([1], "Procès")]]
+    client = SimpleNamespace(demander=lambda *_: {"evenements": reponses.pop(0)})
+    assert [(e.nom, e.journaux) for e in tri.trier_france(client, sujets, JOUR)] == [("Maire", 2), ("Procès", 2)]
+    assert not reponses
+
+
 def fait(pays_, note, *sites):
     return monde.Fait(pays_, note, 1, 9, tuple(Titre(f"titre {pays_}", s, f"https://{s}", "US") for s in sites))
 

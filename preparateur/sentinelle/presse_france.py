@@ -14,7 +14,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -51,11 +51,14 @@ GROUPES = {site: groupe for groupe, sites in {
 
 journal = logging.getLogger(__name__)
 
+PROCHE, FUSION = 0.75, 0.88  # plus stricts que pour le monde : presque tout est en français
+
 
 @dataclass(frozen=True)
 class Sujet:
     journaux: int  # journaux indépendants qui en parlent
     titres: tuple[Titre, ...]  # du plus au moins représentatif
+    centre: np.ndarray | None = field(default=None, compare=False, repr=False)  # sens moyen des titres, de longueur 1
 
 
 def _site(adresse: str) -> str:
@@ -162,7 +165,11 @@ def classer(titres: Iterable[Titre], sens: Callable[[Sequence[str]], np.ndarray]
     liste = list(uniques.values())
     if not liste:
         return []
-    sujets = [Sujet(compter(liste[i] for i in g), tuple(liste[i] for i in g)) for g in grouper(sens([t.texte for t in liste]))]
+    valeurs = sens([t.texte for t in liste])
+    sujets = []
+    for g in grouper(valeurs, PROCHE, FUSION):
+        somme = valeurs[g].sum(axis=0)
+        sujets.append(Sujet(compter(liste[i] for i in g), tuple(liste[i] for i in g), somme / max(float(np.linalg.norm(somme)), 1e-9)))
     journal.info("Presse française : %d titres de %d journaux.", len(liste), compter(liste))
     return sorted(sujets, key=lambda s: (-s.journaux, -len(s.titres)))
 

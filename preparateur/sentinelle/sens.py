@@ -82,8 +82,8 @@ class Modele:
         return sens / np.maximum(np.linalg.norm(sens, axis=1, keepdims=True), 1e-9)
 
 
-def grouper(sens: np.ndarray) -> list[list[int]]:
-    """Places des titres de chaque groupe, le plus représentatif d'abord."""
+def grouper(sens: np.ndarray, proche: float = PROCHE, fusion: float = FUSION) -> list[list[int]]:
+    """Places des titres de chaque groupe, le plus représentatif d'abord. Plus `proche` et `fusion` sont hauts, plus le tri est strict."""
     n = len(sens)
     sommes, centres, membres = np.zeros_like(sens), np.zeros_like(sens), []
     for debut in range(0, n, LOT):
@@ -92,7 +92,7 @@ def grouper(sens: np.ndarray) -> list[list[int]]:
         for j, titre in enumerate(lot):
             scores = np.concatenate([proches[j], centres[connus:len(membres)] @ titre])
             g = int(scores.argmax()) if len(scores) else -1
-            if g < 0 or scores[g] < PROCHE:
+            if g < 0 or scores[g] < proche:
                 g = len(membres)
                 membres.append([])
             membres[g].append(debut + j)
@@ -103,7 +103,7 @@ def grouper(sens: np.ndarray) -> list[list[int]]:
         proches = centres[gros] @ centres[gros].T
         for i, g in enumerate(gros):
             if membres[g]:
-                for k in np.nonzero(proches[i, i + 1:] > FUSION)[0]:
+                for k in np.nonzero(proches[i, i + 1:] > fusion)[0]:
                     autre = gros[i + 1 + int(k)]
                     membres[g] += membres[autre]
                     membres[autre] = []

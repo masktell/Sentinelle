@@ -354,7 +354,7 @@ private fun Pastille(marque: Marque, modifier: Modifier, taille: Int) = Text(
     fontSize = taille.sp, lineHeight = (taille * 1.3f).sp, fontWeight = FontWeight.Bold, color = Color.White,
 )
 
-/** Genre et chiffre de Google en France ; pour le monde, où l'événement se passe, puis en dessous les recherches faites à l'étranger. */
+/** Genre et nombre de journaux en France ; pour le monde, où l'événement se passe, puis en dessous le nombre de pays qui en parlent. */
 @Composable
 private fun Repere(fiche: Fiche, rubrique: Rubrique, lu: Boolean = false) {
     val genre = genre(fiche.categorie)
@@ -535,6 +535,9 @@ fun EcranReglages(
                 isError = erreur != null, supportingText = erreur?.let { { Text(it) } },
             )
             Button({ erreur = onLien(texte); if (erreur == null) onRetour() }, enabled = texte.isNotBlank()) { Text("Enregistrer") }
+            Text("Comment les sujets sont choisis", Modifier.padding(top = 12.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Volet("Le tri « France »") { Explication(TRI_FRANCE) }
+            Volet("Le tri « Monde »") { Explication(TRI_MONDE) }
             Credits()
         }
     }
@@ -550,6 +553,41 @@ private fun <T> Choix(titre: String, valeurs: List<T>, choisie: T, nom: (T) -> S
                 Text(nom(valeur), maxLines = 1)
             }
         }
+    }
+}
+
+/** (titre, texte) de chaque étape du tri fait par le robot (preparateur/sentinelle : presse_france.py, monde.py, tri.py). */
+private val TRI_FRANCE = listOf(
+    "En bref" to "Les 10 sujets dont parlent le plus de journaux français.",
+    "1. Réunir les titres" to "Chaque nuit, le robot relève les titres parus la veille dans la presse française : plusieurs milliers.",
+    "2. Regrouper" to "Les titres qui racontent le même fait forment un seul sujet.",
+    "3. Compter les journaux" to "Un journal compte une fois, même s’il publie dix articles. Les journaux d’un même groupe de presse partagent leurs articles : ils comptent pour un seul.",
+    "4. Écarter" to "Une intelligence artificielle réunit les doublons restants et retire ce qui n’est pas une actualité : horoscope, recette, programme télé, bilan de l’année, anecdote sans portée.",
+    "5. Classer" to "Le sujet repris par le plus de journaux est premier, et ainsi de suite jusqu’à 10. Un sujet sans article lisible est remplacé par le suivant.",
+    "Ce que ce tri ne dit pas" to "Il mesure ce dont la presse parle le plus, pas ce qui est le plus important. Le regroupement est automatique : le nombre de journaux est une estimation.",
+)
+private val TRI_MONDE = listOf(
+    "En bref" to "Les 10 événements les plus marquants, un seul par pays. Un petit pays a sa chance face à un grand.",
+    "1. Réunir les titres" to "Le robot relève les titres de la presse du monde entier. Il garde au plus 30 journaux par pays, pour que les grands pays ne prennent pas toute la place.",
+    "2. Regrouper" to "Les titres qui racontent le même fait sont réunis, même écrits dans des langues différentes.",
+    "3. Noter sur 100" to "Chaque événement reçoit trois notes, additionnées :\n" +
+        "• Chez lui, 30 points : la part des journaux du pays qui en parlent.\n" +
+        "• À l’étranger, 30 points : le nombre d’autres pays qui en parlent. Chaque pays a une seule voix, qu’il ait 2 journaux ou 30.\n" +
+        "• Le bond, 40 points : parle-t-on de ce pays bien plus que d’habitude ?",
+    "Un exemple inventé" to "26 pays parlent d’un événement.\n" +
+        "• Dans un petit pays, dont on parle d’habitude dans 3 autres pays : 15 + 19 + 40 = 74 points.\n" +
+        "• Dans un grand pays, dont on parle d’habitude dans 50 autres pays : 14 + 19 + 0 = 33 points.\n" +
+        "Le petit pays passe devant : pour lui, c’est exceptionnel.",
+    "4. Écarter" to "Une intelligence artificielle note l’importance de 1 à 5. Il faut au moins 3 : les anecdotes et la politique ordinaire sont retirées.",
+    "5. Classer" to "Les meilleures notes d’abord, un sujet par pays, jusqu’à 10. La France peut y figurer, mais un sujet déjà dans la liste France n’est pas répété.",
+    "Ce que ce tri ne dit pas" to "Certains pays ont très peu de journaux en ligne : un événement peut passer inaperçu. L’importance est jugée par une intelligence artificielle, qui peut se tromper.",
+)
+
+@Composable
+private fun Explication(etapes: List<Pair<String, String>>) = Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    for ((titre, texte) in etapes) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(titre, Modifier.semantics { heading() }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+        Text(texte, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -570,7 +608,7 @@ private fun Credits() {
     for (paragraphe in SOUTIEN) Text(paragraphe, style = MaterialTheme.typography.bodyMedium, color = discret)
     Button(ouvrirLien(LIEN_CAFE), Modifier.fillMaxWidth()) { Text("M’offrir un café avec Buy Me a Coffee") }
     Text(
-        "Recherches : Google Trends et Baidu. Les articles, photos et vidéos appartiennent aux médias cités dans chaque fiche.",
+        "Titres de presse : Media Cloud, GDELT et flux RSS des journaux. Les articles, photos et vidéos appartiennent aux médias cités dans chaque fiche.",
         style = MaterialTheme.typography.bodySmall, color = discret,
     )
 }

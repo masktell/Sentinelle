@@ -92,6 +92,10 @@ data class Fiche(
     val position: Position? = null,
     /** Où il a été cherché, du plus au moins. */
     val pays: List<String> = emptyList(),
+    /** « France » : journaux français indépendants qui en parlent. Absent des journaux d'avant le 30 décembre 2026. */
+    val journaux: Int = 0,
+    /** « Monde » : autres pays dont la presse en parle. */
+    @SerialName("pays_echo") val paysEcho: Int = 0,
     @SerialName("volume_france") val volumeFrance: Int = 0,
     @SerialName("volume_monde") val volumeMonde: Int = 0,
     /** Donné par Baidu pour la Chine : ce n'est pas un nombre de recherches. */
@@ -112,9 +116,13 @@ data class Fiche(
         return precise ?: if (lieu != null && recherches.isNotEmpty()) Courbe(lieu, recherches.take(1)) else null
     }
 
-    /** Le chiffre donné par chaque moteur de recherche ; vide si aucun ne mesure le sujet. */
+    /** Le nombre de journaux ou, dans un ancien journal, le chiffre de chaque moteur de recherche ; vide si rien ne mesure le sujet. */
     fun chiffres(rubrique: Rubrique): String {
-        if (rubrique == Rubrique.FRANCE) return google(volumeFrance)
+        if (rubrique == Rubrique.FRANCE) return when {
+            journaux > 0 -> if (journaux == 1) "1 journal" else "$journaux journaux"
+            volumeFrance > 0 -> google(volumeFrance)
+            else -> ""
+        }
         val baidu = when {
             scoreBaidu > 0 -> "Baidu : ${milliers(scoreBaidu)}"
             volumeMonde == 0 && "CN" in pays -> "Baidu : en tête des sujets" // ancien journal, sans le score
@@ -123,8 +131,9 @@ data class Fiche(
         return listOfNotNull(google(volumeMonde).takeIf { volumeMonde > 0 }, baidu).joinToString(" · ")
     }
 
-    /** « 2,4 M de recherches à l’étranger », ou l'unité d'un ancien journal ; vide si le journal ne donne rien. */
+    /** « Repris dans 24 autres pays », ou l'unité d'un ancien journal ; vide si le journal ne donne rien. */
     fun ampleur(): String {
+        if (paysEcho > 0) return if (paysEcho == 1) "Repris dans 1 autre pays" else "Repris dans $paysEcho autres pays"
         if (recherchesEtranger >= 1_000_000) return "%.1f M de recherches à l’étranger".format(Locale.FRENCH, recherchesEtranger / 1e6).replace(",0 M", " M")
         if (recherchesEtranger > 0) return "${milliers(recherchesEtranger)} recherches à l’étranger"
         val (ratio, base) = if (ratioInternautes > 0) ratioInternautes to "d’internautes" else ratioMonde to "d’hab."

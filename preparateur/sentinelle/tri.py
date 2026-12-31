@@ -18,6 +18,8 @@ CANDIDATS_MONDE = 110
 PAR_PAYS = 4  # événements d'un même pays soumis à l'IA
 TITRES_LUS = 5  # par sujet
 IMPORTANCE_MINIMUM = 3  # pour « Monde », sur 5
+IMPORTANCE_FRANCE = 2  # seules les anecdotes sont écartées : le nombre de journaux décide
+RESSEMBLANCE = 0.45  # entre deux groupes français, pour que l'IA puisse les réunir
 LIENS = 15  # articles du groupe, lus avant toute recherche
 
 journal = logging.getLogger(__name__)
@@ -83,16 +85,35 @@ def _evenement(e: dict, titres: Sequence[Titre], **autres) -> Evenement:
     )
 
 
+def _separer(places: Sequence[int], candidats: Sequence[Sujet]) -> tuple[list[int], list[int]]:
+    """(groupes qui ressemblent au principal, groupes réunis à tort)."""
+    principal = candidats[places[0]].centre
+    gardes, refuses = [], []
+    for p in places:
+        centre = candidats[p].centre
+        meme = p == places[0] or principal is None or centre is None or float(principal @ centre) >= RESSEMBLANCE
+        (gardes if meme else refuses).append(p)
+    return gardes, refuses
+
+
 def trier_france(ia: Ia, sujets: Sequence[Sujet], jour: date) -> list[Evenement]:
-    """Les sujets repris par le plus de journaux indépendants."""
-    candidats = sujets[:CANDIDATS_FRANCE]
+    """Les sujets repris par le plus de journaux indépendants. Un groupe réuni à tort repasse une fois, pour recevoir son propre nom."""
+    candidats = list(sujets[:CANDIDATS_FRANCE])
     evenements = []
-    for e, places in _demander(ia, _FRANCE, jour, [("", s.titres) for s in candidats]) if candidats else []:
-        titres = [t for p in places for t in candidats[p].titres]
-        nombre = compter(titres)
-        journal.info("France : %d journaux, %s%s", nombre, e["nom"], "" if e["evenement"] else " (pas un événement)")
-        if e["evenement"]:
-            evenements.append(_evenement(e, titres, journaux=nombre, mots=[m.strip() for m in e["mots_tapes"] if m.strip()][:2]))
+    for _ in range(2):
+        a_revoir = []
+        for e, places in _demander(ia, _FRANCE, jour, [("", s.titres) for s in candidats]) if candidats else []:
+            gardes, refuses = _separer(places, candidats) if e["evenement"] else (places, [])
+            for p in refuses:
+                journal.info("France : « %s » séparé de « %s ».", candidats[p].titres[0].texte, e["nom"])
+            a_revoir += refuses
+            titres = [t for p in gardes for t in candidats[p].titres]
+            nombre = compter(titres)
+            garde = e["evenement"] and e["importance"] >= IMPORTANCE_FRANCE
+            journal.info("France : %d journaux, importance %d, %s%s", nombre, e["importance"], e["nom"], "" if garde else " (écarté)")
+            if garde:
+                evenements.append(_evenement(e, titres, journaux=nombre, mots=[m.strip() for m in e["mots_tapes"] if m.strip()][:2]))
+        candidats = [candidats[p] for p in sorted(a_revoir)]
     return sorted(evenements, key=lambda e: -e.journaux)
 
 

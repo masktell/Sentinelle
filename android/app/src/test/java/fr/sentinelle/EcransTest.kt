@@ -302,6 +302,10 @@ class EcransTest {
         assertEquals("Google : 232\u202F600+", fiche.chiffres(Rubrique.MONDE))
         assertEquals("Google : 232\u202F600+ · Baidu : 7\u202F800\u202F000", fiche.copy(scoreBaidu = 7_800_000).chiffres(Rubrique.MONDE))
         assertEquals("Google : 50+", fiche.copy(volumeFrance = 50, scoreBaidu = 9).chiffres(Rubrique.FRANCE))
+        assertEquals("27 journaux", fiche.copy(journaux = 27).chiffres(Rubrique.FRANCE))
+        assertEquals("1 journal", fiche.copy(journaux = 1).chiffres(Rubrique.FRANCE))
+        assertEquals("", fiche.copy(volumeFrance = 0).chiffres(Rubrique.FRANCE))
+        assertEquals("Repris dans 24 autres pays", fiche.copy(paysEcho = 24).ampleur())
         val chine = fiche.copy(lieux = listOf("CN"), pays = listOf("CN"), volumeMonde = 0)
         assertEquals("Baidu : en tête des sujets", chine.chiffres(Rubrique.MONDE))
         assertEquals("Baidu : 7\u202F800\u202F000", chine.copy(scoreBaidu = 7_800_000).chiffres(Rubrique.MONDE))
@@ -566,6 +570,20 @@ class EcransTest {
         ecran.onNodeWithText("M’offrir un café avec Buy Me a Coffee").performScrollTo().performClick()
         assertEquals(listOf("https://github.com/masktell", "https://buymeacoffee.com/masktell"), ouverts)
         capturer("10-credits")
+    }
+
+    @Test
+    fun `les reglages expliquent les tris, dans deux menus fermes au depart`() {
+        ecran.setContent { ThemeSentinelle { EcranReglages(Apparence.SOMBRE, TailleTexte.NORMAL, {}, {}, { null }) {} } }
+        ecran.onNodeWithText("3. Compter les journaux").assertDoesNotExist()
+        ecran.onNodeWithText("Le tri « France »").performScrollTo().performClick()
+        ecran.onNodeWithText("5. Classer").performScrollTo().assertIsDisplayed()
+        capturer("14-tri-france")
+        ecran.onNodeWithText("Le tri « France »").performScrollTo().performClick()
+        ecran.onNodeWithText("3. Compter les journaux").assertDoesNotExist()
+        ecran.onNodeWithText("Le tri « Monde »").performScrollTo().performClick()
+        ecran.onNodeWithText("Un exemple inventé").performScrollTo().assertIsDisplayed()
+        capturer("15-tri-monde")
     }
 
     @Test
