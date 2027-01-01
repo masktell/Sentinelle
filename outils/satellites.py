@@ -1,11 +1,11 @@
-"""Fabrique assets/satellites.bin : l'ISS, Starlink V2 mini, GPS III, Syracuse 4 et CSO en trois dimensions.
+"""Fabrique assets/satellites.bin : l'ISS, Syracuse 4 et CSO en trois dimensions, et assets/iss.bin : l'ISS de près, pour le voyage vers elle.
 
     blender -b --factory-startup -P outils/satellites.py -- DOSSIER_DE_TRAVAIL
 
 L'ISS vient du modèle libre de la NASA (github.com/nasa/NASA-3D-Resources), téléchargé dans le dossier de travail.
 Les autres sont construits ici, d'après des images. Chaque modèle a la même position : x vers l'avant, y vers le ciel, z sur le côté.
 
-Le fichier, petit-boutiste : pour chaque satellite, dans cet ordre, le nombre de sommets (uint32), puis 16 octets par sommet :
+Le fichier, petit-boutiste : pour chaque modèle, dans cet ordre, le nombre de sommets (uint32), puis 16 octets par sommet :
 position (3 int16, 32767 = le rayon du modèle, et 2 octets vides), normale (3 int8 et un vide), couleur (3 uint8 et un vide).
 Trois sommets forment un triangle.
 """
@@ -24,8 +24,12 @@ import numpy as np
 SOURCE = "https://raw.githubusercontent.com/nasa/NASA-3D-Resources/HEAD/3D Models/"
 ISS = "International Space Station (ISS) (D) (IGOAL)/International Space Station (ISS).glb"
 SORTIE = Path(__file__).resolve().parent.parent / "android/app/src/main/assets/satellites.bin"
+DE_PRES = SORTIE.with_name("iss.bin")
 # Poignées, petites expériences et inscriptions : invisibles à cette taille.
 PETITES_PIECES = re.compile(r"Detail|Handrail|Lettering|Fram|FRAM|Payload|GITAI|STP|COWVR|BARTOLOMEO|GEDI|EFU|Arms")
+# La porte par où l'on entre, et ce qui l'entoure : vus de tout près.
+PORTE = re.compile(r"IDA2|PMA2")
+ALENTOURS = re.compile(r"Node2|Columbus|USLab|JEM|Kibo")
 PIXELS = 256  # côté des images où les couleurs sont lues
 
 
@@ -42,7 +46,7 @@ def alleger(fichier):
     n = struct.unpack("<I", octets[12:16])[0]
     scene, reste = json.loads(octets[20:20 + n]), octets[20 + n:]
     for noeud in scene["nodes"]:
-        if PETITES_PIECES.search(noeud.get("name", "")):
+        if PETITES_PIECES.search(noeud.get("name", "")) and not PORTE.search(noeud.get("name", "")):
             noeud.pop("mesh", None)
     texte = json.dumps(scene).encode()
     texte += b" " * (-len(texte) % 4)
@@ -96,15 +100,16 @@ def decouper(points, normales, uv, longueur):
 
 
 def lire_modele(fichier, garder, finesse):
-    """Les triangles d'un modèle de la NASA. `garder` : part des triangles conservés ; `finesse` : plus long côté, en part du modèle."""
+    """Les triangles d'un modèle de la NASA. `garder` : part des triangles conservés, d'après le nom de la pièce ; `finesse` : plus long côté, en part du modèle."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(fichier))
     objets = [o for o in bpy.data.objects if o.type == "MESH"]
     for o in objets:
         n = len(o.data.polygons)
-        if garder < 1 and n > 120:
+        part = garder(o.name)
+        if part < 1 and n > 120:
             reduire = o.modifiers.new("reduire", "DECIMATE")
-            reduire.ratio = max(garder, 120 / n)
+            reduire.ratio = max(part, 120 / n)
             reduire.use_collapse_triangulate = True
     vue = bpy.context.evaluated_depsgraph_get()
     images, morceaux = {}, []
@@ -232,56 +237,6 @@ class Atelier:
 ARGENT, BLANC, OR, NOIR = (0.74, 0.76, 0.80), (0.92, 0.92, 0.91), (0.86, 0.62, 0.22), (0.10, 0.11, 0.13)
 
 
-def starlink():
-    """Starlink V2 mini : un corps plat de 4,1 m sur 2,7 m, ses antennes vers la Terre et deux ailes, 30 m d'un bout à l'autre."""
-    a = Atelier()
-    a.boite((0, 0, 0), (4.1, 0.28, 2.7), [(ARGENT, 0.1), ((0.22, 0.23, 0.26), 0.25), (ARGENT, 0.1)], 6)
-    # Les antennes plates, côté Terre, et leurs joints clairs.
-    for x in (-1.35, 0, 1.35):
-        for z in (-0.66, 0.66):
-            a.boite((x, -0.17, z), (1.22, 0.08, 1.18), [(ARGENT, 0.05), ((0.13, 0.14, 0.17), 0.1), (ARGENT, 0.05)], 1)
-    a.boite((0, 0.17, 0), (0.35, 0.08, 2.5), [(ARGENT, 0.1)] * 3, 2)
-    for x in (-1.9, 1.9):
-        for z in (-1.25, 1.25):  # les antennes paraboliques des coins
-            a.barre((x, 0, z), (x * 1.12, -0.35, z * 1.1), 0.06, 0.06, ARGENT)
-            a.parabole((x * 1.14, -0.42, z * 1.12), (0.2 * x, -1, 0.1 * z), 0.42, BLANC, ARGENT, 14)
-    for cote in (-1, 1):
-        for x in (-0.5, 0.5):
-            a.barre((x, 0, cote * 1.3), (x * 2.6, 0.05, cote * 2.5), 0.05, 0.05, ARGENT)
-        a.barre((-2.05, 0.05, cote * 2.5), (2.05, 0.05, cote * 2.5), 0.11, 0.11, BLANC)
-        a.panneau((-2.05, 0.05, cote * 2.5), (4.1, 0, 0), (0, 0, cote * 12.6), (0, 1, 0), (0.13, 0.24, 0.36), (0.72, 0.80, 0.86), (0.42, 0.45, 0.50), 4, 14, (4, 1))
-    return a.fini()
-
-
-def gps():
-    """GPS III : un corps de 3,4 m gris et argenté, ses antennes et son mât vers la Terre, deux ailes de deux panneaux bleus."""
-    a = Atelier()
-    gris, froisse = (0.27, 0.29, 0.33), (0.72, 0.74, 0.78)
-    a.boite((0, 0, 0), (2.4, 3.4, 1.8), [(froisse, 0.3), (ARGENT, 0.15), (gris, 0.08)], 7)
-    for x in (-1, 1):  # les montants sombres autour de la feuille froissée
-        for z in (-0.72, 0.72):
-            a.boite((x * 1.22, 0, z), (0.06, 3.4, 0.36), [(gris, 0.05)] * 3, 1)
-    a.boite((0, 1.78, 0), (1.5, 0.2, 1.1), [(BLANC, 0.1)] * 3, 3)
-    a.boite((0, -1.80, 0), (2.5, 0.18, 1.9), [(BLANC, 0.08)] * 3, 4)
-    for nombre, rayon in ((4, 0.28), (12, 0.72)):
-        for i in range(nombre):
-            t = 2 * math.pi * (i + 0.5) / nombre
-            x, z = rayon * math.cos(t) * 1.25, rayon * math.sin(t)
-            a.barre((x, -1.88, z), (x, -2.5, z), 0.075, 0.065, OR if i % 2 else BLANC, 8)
-    a.barre((0, -1.9, 0), (0, -3.0, 0), 0.06, 0.02, (0.70, 0.36, 0.16), 8)
-    # Le mât de la liaison entre satellites, et sa croix.
-    a.barre((1.1, -1.8, 0.8), (2.5, -3.6, 1.3), 0.035, 0.035, ARGENT)
-    for sens in ((0.9, 0.5, 0), (-0.45, 0.8, 0.3), (0.1, -0.2, 1.0)):
-        s = np.array(sens)
-        a.barre(np.array((2.5, -3.6, 1.3)) - s, np.array((2.5, -3.6, 1.3)) + s, 0.03, 0.03, BLANC)
-    for cote in (-1, 1):
-        for x in (-1.5, 1.5):
-            a.barre((0, 0.3, cote * 0.9), (x, 0.3, cote * 2.5), 0.06, 0.06, BLANC)
-        for z in (2.5, 4.55):
-            a.panneau((-1.9, 0.3, cote * z), (3.8, 0, 0), (0, 0, cote * 1.95), (0, 1, 0), (0.24, 0.38, 0.78), (0.55, 0.66, 0.92), (0.30, 0.31, 0.36), 10, 5, (2, 1), bord=(0.66, 0.72, 0.84))
-    return a.fini()
-
-
 def syracuse():
     """Syracuse 4 : un corps blanc et doré entouré de réflecteurs, et deux ailes de quatre panneaux."""
     a = Atelier()
@@ -340,14 +295,16 @@ def cso():
     return a.fini()
 
 
-def ecrire(modeles):
+def ecrire(sortie, modeles):
     octets = b""
     for nom, (points, normales, couleurs), axes, eclat in modeles:
         axes = np.array(axes, float)
         points = points.reshape(-1, 3) @ axes.T
         normales = normales.reshape(-1, 3) @ axes.T
-        points -= (points.min(0) + points.max(0)) / 2
-        points /= np.linalg.norm(points, axis=1).max()
+        milieu = (points.min(0) + points.max(0)) / 2
+        points -= milieu
+        rayon = np.linalg.norm(points, axis=1).max()
+        points /= rayon
         normales /= np.maximum(np.linalg.norm(normales, axis=1, keepdims=True), 1e-9)
         couleurs = np.clip(couleurs.reshape(-1, 3) * eclat, 0, 1)
         sommets = np.zeros(len(points), dtype=[("p", "<i2", 4), ("n", "i1", 4), ("c", "u1", 4)])
@@ -356,22 +313,28 @@ def ecrire(modeles):
         sommets["c"][:, :3] = np.round(couleurs * 255)
         octets += struct.pack("<I", len(points)) + sommets.tobytes()
         print("MODELE", nom, len(points) // 3, "triangles, taille", np.ptp(points, 0).round(2))
-    SORTIE.write_bytes(octets)
-    print("FICHIER", len(octets) // 1024, "ko")
+    sortie.write_bytes(octets)
+    print("FICHIER", sortie.name, len(octets) // 1024, "ko")
+    return milieu, rayon
 
 
 def principal():
     dossier = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
     dossier.mkdir(parents=True, exist_ok=True)
-    iss = lire_modele(alleger(telecharger(ISS, dossier)), 0.05, 1 / 22)
+    fichier = alleger(telecharger(ISS, dossier))
     # Dans le fichier de la NASA lu par Blender, z va vers le ciel.
-    ecrire([
-        ("ISS", iss, [(1, 0, 0), (0, 0, 1), (0, -1, 0)], 1.45),
-        ("Starlink V2 mini", starlink(), np.eye(3), 1.0),
-        ("GPS III", gps(), np.eye(3), 1.0),
-        ("Syracuse 4", syracuse(), np.eye(3), 1.0),
-        ("CSO", cso(), np.eye(3), 1.0),
-    ])
+    axes = [(1, 0, 0), (0, 0, 1), (0, -1, 0)]
+    if "--de-pres" not in sys.argv:
+        ecrire(SORTIE, [
+            ("ISS", lire_modele(fichier, lambda nom: 0.05, 1 / 22), axes, 1.45),
+            ("Syracuse 4", syracuse(), np.eye(3), 1.0),
+            ("CSO", cso(), np.eye(3), 1.0),
+        ])
+    pres = lire_modele(fichier, lambda nom: 0.6 if PORTE.search(nom) else 0.16 if ALENTOURS.search(nom) else 0.05, 1 / 45)
+    porte = np.array([o.matrix_world @ v.co for o in bpy.data.objects if o.name.startswith("IDA2") and o.type == "MESH" and "Details" not in o.name for v in o.data.vertices])
+    milieu, rayon = ecrire(DE_PRES, [("ISS de près", pres, axes, 1.3)])
+    porte = (porte @ np.array(axes, float).T - milieu) / rayon
+    print("PORTE, de", porte.min(0).round(4), "à", porte.max(0).round(4))
 
 
 principal()

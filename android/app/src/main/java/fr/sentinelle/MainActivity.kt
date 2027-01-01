@@ -12,7 +12,9 @@ import androidx.compose.runtime.getValue
 import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil3.SingletonImageLoader
@@ -33,6 +35,7 @@ import fr.sentinelle.ui.ThemeSentinelle
 import fr.sentinelle.ui.chargeurPhotos
 import fr.sentinelle.ui.estSombre
 import java.io.File
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -73,6 +76,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         SingletonImageLoader.setSafe(::chargeurPhotos)
+        lifecycleScope.launch {
+            // Les relevés trop anciens sont repris à l'ouverture, puis tant que l'application reste à l'écran.
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    Satellite.actualiser(Releves(File(filesDir, "orbites")).lire(Satellite.entries.map { it.numero }))
+                    delay(15 * 60_000L)
+                }
+            }
+        }
         setContent {
             val version by nouvelleVersion.nom.collectAsStateWithLifecycle()
             val etat by modele.etat.collectAsStateWithLifecycle()
@@ -88,7 +100,6 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         lifecycleScope.launch { nouvelleVersion.chercher() }
-        lifecycleScope.launch { Satellite.actualiser(Releves(File(filesDir, "orbites")).lire(Satellite.entries.map { it.numero })) }
     }
 
     override fun onRestart() {

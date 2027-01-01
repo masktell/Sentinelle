@@ -4,14 +4,17 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -31,10 +34,27 @@ import fr.sentinelle.donnees.endroit
 import fr.sentinelle.donnees.lireOrbite
 import fr.sentinelle.donnees.lirePays
 import fr.sentinelle.ui.Apparence
+import fr.sentinelle.ui.Approche
+import fr.sentinelle.ui.Cadrage
+import fr.sentinelle.ui.PORTE
+import fr.sentinelle.ui.appliquer
+import fr.sentinelle.ui.approcher
+import fr.sentinelle.ui.coinsVitre
+import fr.sentinelle.ui.largeurDecor
+import fr.sentinelle.ui.oeil
 import fr.sentinelle.ui.Application
 import fr.sentinelle.ui.JournalViewModel
 import fr.sentinelle.ui.ONDE
+import fr.sentinelle.ui.PART_GLOBE
+import fr.sentinelle.ui.Ciel
+import fr.sentinelle.ui.axesLune
+import fr.sentinelle.ui.eclipse
+import fr.sentinelle.ui.heure
+import fr.sentinelle.ui.eloignement
+import fr.sentinelle.ui.lune
+import fr.sentinelle.ui.placer
 import fr.sentinelle.ui.Reglages
+import fr.sentinelle.ui.Modele
 import fr.sentinelle.ui.Modeles
 import fr.sentinelle.ui.Regard
 import fr.sentinelle.ui.Satellite
@@ -120,6 +140,64 @@ class CarteTest {
         ecran.onNodeWithText(premier.titre).assertIsDisplayed() // toujours la liste
         ecran.onNodeWithText("Planète").performClick()
         ecran.onNodeWithContentDescription("Globe des actualités").assertIsDisplayed()
+    }
+
+    @Test
+    fun `un toucher dans le vide masque les pop-up, un point touche les ramene`() {
+        ouvrir(exemple.copy(fiches = exemple.fiches.map { it.copy(position = pantin, lieux = listOf("FR")) }))
+        val globe = ecran.onNodeWithContentDescription("Globe des actualités")
+        fun visible() = ecran.onAllNodesWithText("Pantin ·", substring = true).fetchSemanticsNodes().isNotEmpty()
+        assertTrue(visible())
+        globe.performTouchInput { click(Offset(10f, 10f)) }
+        assertTrue(!visible())
+        // Toujours masquées après un changement de filtre ou un passage par la liste.
+        ecran.onNode(hasText("Monde") and isSelectable()).performClick()
+        assertTrue(!visible())
+        ecran.onNode(hasText("France") and isSelectable()).performClick()
+        ecran.onNodeWithText("Liste").performClick()
+        ecran.onNodeWithText("Planète").performClick()
+        assertTrue(!visible())
+        // À l'ouverture, le globe est tourné vers la longitude du premier sujet, à 18° de latitude.
+        val point = projeter(Point(48.9, 2.41), 2.41f, 18f)
+        globe.performTouchInput { click(Offset(width / 2 + point.x * minOf(width, height) * PART_GLOBE, height / 2 - point.y * minOf(width, height) * PART_GLOBE)) }
+        assertTrue(visible())
+    }
+
+    @Test
+    fun `un seul pincement zoome jusqu'au bout, meme quand des points se separent`() {
+        val fiches = exemple.fiches.toMutableList()
+        val villes = listOf(Position("Port-au-Prince", 18.54, -72.34) to "HT", Position("Saint-Domingue", 18.48, -69.9) to "DO", Position("Kingston", 17.97, -76.79) to "JM")
+        exemple.france.forEachIndexed { n, i -> villes[minOf(n, 2)].let { (ville, code) -> fiches[i] = fiches[i].copy(position = ville, lieux = listOf(code)) } }
+        ouvrir(exemple.copy(fiches = fiches))
+        ecran.onNodeWithText("Port-au-Prince, Haïti et alentours · ${exemple.france.size} actualités").assertExists()
+        // Les doigts ne se lèvent pas : Kingston se sépare d'abord, Saint-Domingue bien plus loin.
+        ecran.onNodeWithContentDescription("Globe des actualités").performTouchInput {
+            down(0, center - Offset(0f, 20f))
+            down(1, center + Offset(0f, 20f))
+        }
+        for (ecart in 40..480 step 20) ecran.onNodeWithContentDescription("Globe des actualités").performTouchInput {
+            updatePointerTo(0, center - Offset(0f, minOf(ecart.toFloat(), height / 2f - 5)))
+            updatePointerTo(1, center + Offset(0f, minOf(ecart.toFloat(), height / 2f - 5)))
+            move()
+        }
+        ecran.onNodeWithContentDescription("Globe des actualités").performTouchInput { up(0); up(1) }
+        ecran.onNodeWithText("Port-au-Prince, Haïti").assertExists()
+        ecran.onNodeWithText("actualités", substring = true).assertDoesNotExist()
+        // Un doigt sur la pop-up, l'autre sur le globe : la vue recule, et les points se réunissent de nouveau.
+        val pop = ecran.onNodeWithText("Port-au-Prince, Haïti").fetchSemanticsNode().boundsInRoot.center
+        ecran.onRoot().performTouchInput {
+            val autre = Offset(pop.x, height * 0.75f)
+            down(0, pop)
+            down(1, autre)
+            for (pas in 1..19) {
+                updatePointerTo(0, pop + (autre - pop) * (pas / 40f))
+                updatePointerTo(1, autre + (pop - autre) * (pas / 40f))
+                move()
+            }
+            up(0)
+            up(1)
+        }
+        ecran.onNodeWithText("actualités", substring = true).assertExists()
     }
 
     @Test
@@ -225,9 +303,11 @@ class CarteTest {
     fun `les satellites sont a leur vraie place`() {
         // Positions données par le calcul de référence (SGP4), à partir des mêmes relevés.
         val attendues = mapOf(
-            Satellite.ISS to listOf(Point(18.68, -77.95), Point(16.36, -178.18)), Satellite.STARLINK to listOf(Point(-37.97, 39.77), Point(-39.81, 95.15)),
-            Satellite.GPS to listOf(Point(50.45, 40.78), Point(-16.28, -28.18)), Satellite.SYRACUSE to listOf(Point(-0.04, 45.51), Point(-0.03, 45.50)),
-            Satellite.CSO to listOf(Point(-4.50, 23.19), Point(32.56, 84.44)),
+            Satellite.ISS to listOf(Point(18.68, -77.95), Point(16.36, -178.18)), 
+            Satellite.SYRACUSE_4A to listOf(Point(-0.04, 45.51), Point(-0.03, 45.50)),
+            Satellite.SYRACUSE_4B to listOf(Point(-0.04, -6.44), Point(-0.01, -6.45)),
+            Satellite.CSO_1 to listOf(Point(-4.50, 23.19), Point(32.56, 84.44)), Satellite.CSO_2 to listOf(Point(74.37, -4.22), Point(45.60, 83.20)),
+            Satellite.CSO_3 to listOf(Point(-2.34, -157.94), Point(-39.28, -97.21)),
         )
         val instants = listOf("2027-01-01T12:00:00Z", "2027-01-04T07:30:00Z").map { java.time.Instant.parse(it).toEpochMilli() }
         for ((s, points) in attendues) for ((instant, point) in instants.zip(points)) {
@@ -240,9 +320,65 @@ class CarteTest {
     }
 
     @Test
+    fun `l'ISS se touche la ou elle se voit, jamais a travers la Terre`() {
+        var vues = 0
+        var cachees = 0
+        for (longitude in 0 until 360 step 60) for (minute in 0 until 93 step 3) {
+            val regard = Regard(longitude.toFloat(), 30f)
+            regard.instant = 1_798_800_000_000 + minute * 60_000L
+            val iss = poses(regard, 497f, 1080f, 1645f, 2.8f).first { it.satellite == Satellite.ISS }
+            val ici = Offset(iss.x * 497, -iss.y * 497)
+            val derriere = iss.z < 0 && ici.getDistance() <= 497
+            assertEquals(!derriere, iss.touche(ici + Offset(20f, 0f), 497f, 78f))
+            assertTrue(!iss.touche(ici + Offset(300f, 0f), 497f, 78f))
+            if (derriere) cachees++ else vues++
+        }
+        assertTrue("$vues vues, $cachees cachées", vues > 20 && cachees > 10)
+    }
+
+    @Test
+    fun `le voyage part de l'ISS du globe et arrive contre sa porte`() {
+        val (l, h) = 1080f to 2400f
+        val focale = 1.85f * l
+        val axes = poses(Regard(0f, 18f), 497f, l, 1645f, 2.8f).first { it.satellite == Satellite.ISS }.axes
+        val depart = Approche(700f, 900f, 112f, axes, floatArrayOf(0f, 0f, 1f))
+        /** Un point de l'ISS à l'écran. */
+        fun Cadrage.voir(p: FloatArray) = appliquer(tourne, p).let { v -> FloatArray(3) { v[it] + place[it] } }.let { v -> Triple(l / 2 + focale * v[0] / -v[2], h / 2 - focale * v[1] / -v[2], -v[2]) }
+        val debut = approcher(0f, depart, focale, l, h)
+        val centre = debut.voir(floatArrayOf(0f, 0f, 0f))
+        assertEquals(700f, centre.first, 1f)
+        assertEquals(900f, centre.second, 1f)
+        assertEquals(112f, focale / centre.third, 0.5f)
+        for (i in axes.indices) assertEquals(axes[i], debut.tourne[i], 1e-3f)
+        // La porte vient au milieu de l'écran et se rapproche sans jamais reculer ni nous traverser.
+        val distances = (0..40).map { approcher(it / 40f, depart, focale, l, h).voir(PORTE).third }
+        assertTrue(distances.zipWithNext().all { (a, b) -> b in 0f..a })
+        val fin = approcher(1f, depart, focale, l, h)
+        val porte = fin.voir(PORTE)
+        assertEquals(l / 2, porte.first, 2f)
+        assertEquals(h / 2, porte.second, 2f)
+        assertTrue(porte.third < 0.005f)
+        assertEquals(1f, appliquer(fin.tourne, floatArrayOf(-1f, 0f, 0f))[2], 1e-3f) // elle s'ouvre vers nous
+    }
+
+    @Test
+    fun `les hublots grandissent pendant la traversee, puis tournent avec la piece`() {
+        fun coins(dedans: Float, lacet: Float = 0f, tangage: Float = 0f) = coinsVitre(oeil(dedans, lacet, tangage), 1080f, 1080f, 2400f)
+        val largeurs = (0..20).map { coins(it / 20f)!!.let { c -> c[2] - c[0] } }
+        assertTrue(largeurs.zipWithNext().all { (a, b) -> b > a })
+        val face = coins(1f)!!
+        assertEquals(1080f, face[0] + face[2], 0.5f) // bien en face
+        assertEquals(face[1], face[3], 0.5f)
+        assertTrue(coins(1f, lacet = 0.4f)!![0] < face[0]) // on regarde à droite : ils partent à gauche
+        assertTrue(coins(1f, tangage = 0.4f)!![1] > face[1]) // vers le haut : ils descendent
+        assertNull(coins(1f, lacet = 3.1f)) // derrière nous
+        assertTrue(largeurDecor(2400f, 1080f) * 1.6f <= 1080f) // en paysage, les deux restent entiers
+    }
+
+    @Test
     fun `les releves des orbites sont gardes, et une panne laisse les derniers`(): Unit = runBlocking {
         val iss = "ISS (ZARYA)\r\n1 25544U 98067A   26365.95635041  .00007205  00000+0  13367-3 0  9991\r\n2 25544  51.6329  41.1918 0006380 189.2133 170.8740 15.50086949602413\r\n"
-        val cso = "CSO 1\r\n1 43866U 18106A   26267.05670216 0.00000000  00000-0  00000-0 0    06\r\n2 43866  98.6273 205.4074 0001670 358.6811   1.3188 14.26736852    07\r\n"
+        val cso = "CSO 1\r\n1 43866U 18106A   26267.05670216 0.00000000  00000-0  00000-0 0    06\r\n2 43866  98.6273 205.4074 0001670 358.6811   1.3188 14.26736852    07\r\nCSO 3\r\n1 63156U 25044A   26257.06189853 0.00000000  00000-0  00000-0 0    01\r\n2 63156  98.6196 195.5628 0003136 359.6920   0.3079 14.26736992    03\r\n"
         val archive = java.io.ByteArrayOutputStream().also { java.util.zip.ZipOutputStream(it).use { z -> z.putNextEntry(java.util.zip.ZipEntry("classfd.tle")); z.write(cso.toByteArray()) } }.toByteArray()
         val demandes = mutableListOf<String>()
         var panne = false
@@ -250,13 +386,15 @@ class CarteTest {
         val releves = Releves(dossier, { url -> demandes += url; if (panne) throw java.io.IOException("panne"); if (url == Releves.OBSERVATEURS) archive else iss.toByteArray() }, Dispatchers.Unconfined)
         val jour = 86_400_000L
         val debut = 1_798_800_000_000
-        val numeros = listOf(25544, 43866)
+        val numeros = listOf(25544, 43866, 63156)
         assertEquals(numeros.toSet(), releves.lire(numeros, debut).keys)
-        releves.lire(numeros, debut + jour / 2)
-        assertEquals(listOf(Releves.CELESTRAK + 25544, Releves.OBSERVATEURS), demandes) // pas de nouvelle demande le même jour
+        releves.lire(numeros, debut + jour / 24)
+        assertEquals(listOf(Releves.CELESTRAK + 25544, Releves.OBSERVATEURS), demandes) // une seule archive pour les CSO, et rien de plus une heure après
         panne = true
+        assertEquals(numeros.toSet(), releves.lire(numeros, debut + jour / 8).keys)
+        assertEquals(3, demandes.size) // l'ISS toutes les deux heures, les CSO chaque jour
         assertEquals(numeros.toSet(), releves.lire(numeros, debut + 2 * jour).keys)
-        assertEquals(3, demandes.size) // CSO attend une semaine
+        assertEquals(5, demandes.size)
         assertNull(lireOrbite(iss.replace("51.6329", "52.6329"), 25544)) // ligne abîmée
         assertNull(lireOrbite("No GP data found", 25544))
     }
@@ -264,8 +402,8 @@ class CarteTest {
     @Test
     fun `les modeles des satellites sont complets`() {
         val modeles = Modeles(ApplicationProvider.getApplicationContext<android.content.Context>().assets.open("satellites.bin").use { it.readBytes() })
-        assertEquals(Satellite.entries.size, modeles.places.size)
-        for ((s, place) in Satellite.entries.zip(modeles.places)) {
+        assertEquals(Modele.entries.size, modeles.places.size)
+        for ((s, place) in Modele.entries.zip(modeles.places)) {
             assertEquals(s.name, 0, place.second % 3)
             assertTrue("${s.name} : ${place.second / 3} triangles", place.second / 3 in 900..40_000)
         }
@@ -291,6 +429,93 @@ class CarteTest {
         assertTrue(poses(regard, 497f, 1080f, 1645f, 2.8f).first().force < 0.2f)
         regard.zoom = 3f
         assertTrue(poses(regard, 497f, 1080f, 1645f, 2.8f).isEmpty())
+    }
+
+    @Test
+    fun `la lune est a sa vraie place`() {
+        // Positions et distances calculées par la bibliothèque astronomique PyEphem.
+        for ((instant, place, distance) in listOf(
+            Triple("2027-01-01T12:00:00Z", Point(-16.32, -73.90), 61.8), Triple("2027-01-08T03:30:00Z", Point(-24.40, 132.95), 63.7),
+            Triple("2027-06-20T18:45:00Z", Point(-24.20, 100.37), 63.5), Triple("2028-03-15T00:00:00Z", Point(-22.12, 51.90), 58.9),
+        )) {
+            val t = java.time.Instant.parse(instant).toEpochMilli()
+            assertEquals(instant, 0.0, ecart(place, lune(t)), 0.05)
+            assertEquals(instant, distance, eloignement(t), 0.06)
+        }
+    }
+
+    @Test
+    fun `l'ombre de la lune tombe au bon endroit pendant une eclipse`() {
+        // Le milieu des éclipses de Soleil selon la bibliothèque Astronomy Engine.
+        for ((instant, place) in listOf(
+            "2027-02-06T15:59:33Z" to Point(-31.29, -48.47), "2027-08-02T10:06:35Z" to Point(25.49, 33.19),
+            "2028-01-26T15:07:42Z" to Point(2.97, -51.55), "2028-07-22T02:55:25Z" to Point(-15.60, 126.71),
+        )) {
+            val ciel = Ciel(java.time.Instant.parse(instant).toEpochMilli())
+            fun vers(p: Point, d: Double) = projeter(p, 0f, 0f).let { doubleArrayOf(it.x * d, it.y * d, it.z * d) }
+            val (l, s) = vers(ciel.lune, ciel.eloignement) to vers(ciel.soleil, ciel.eloignementSoleil)
+            // La droite du Soleil à la Lune, prolongée jusqu'au sol.
+            val axe = DoubleArray(3) { l[it] - s[it] }.let { v -> val n = sqrt(v.sumOf { it * it }); DoubleArray(3) { v[it] / n } }
+            val b = (0..2).sumOf { l[it] * axe[it] }
+            val chemin = -b - sqrt(b * b - l.sumOf { it * it } + 1)
+            val sol = DoubleArray(3) { l[it] + chemin * axe[it] }
+            val ombre = Point(Math.toDegrees(kotlin.math.asin(sol[1])), Math.toDegrees(kotlin.math.atan2(sol[0], sol[2])))
+            assertEquals("$instant $ombre", 0.0, ecart(place, ombre), 1.5)
+        }
+    }
+
+    @Test
+    fun `une eclipse en cours est nommee avec son pourcentage`() {
+        fun a(instant: String) = eclipse(Ciel(java.time.Instant.parse(instant).toEpochMilli()))
+        assertNull(a("2027-01-01T12:00:00Z"))
+        assertNull(a("2027-01-22T12:17:00Z")) // une pleine lune ordinaire
+        val totale = a("2027-08-02T10:06:35Z")!!
+        assertEquals("Éclipse de Soleil totale" to 100, totale.nom to totale.pourcentage)
+        assertEquals(0.0, ecart(Point(25.49, 33.19), totale.centre!!), 1.5)
+        assertEquals(listOf(75, 50, 25), totale.lignes.keys.toList())
+        // Plus le pourcentage est petit, plus la ligne est loin du centre.
+        val loin = totale.lignes.values.map { l -> l.filterNotNull().map { ecart(totale.centre!!, it) }.average() }
+        assertTrue("$loin", loin[0] in 3.0..loin[1] && loin[1] < loin[2] && loin[2] < 40)
+        assertEquals("Éclipse de Soleil partielle", a("2027-08-02T07:50:00Z")!!.nom) // l'ombre n'a pas encore touché la Terre
+        val anneau = a("2027-02-06T15:59:33Z")!!
+        assertEquals("Éclipse de Soleil annulaire", anneau.nom)
+        assertEquals(86.0, anneau.pourcentage.toDouble(), 1.5)
+        val partielle = a("2028-07-06T18:19:38Z")!!
+        assertEquals("Éclipse de Lune partielle", partielle.nom)
+        assertEquals(33.0, partielle.pourcentage.toDouble(), 4.0)
+        assertEquals("Éclipse de Lune totale" to 100, a("2028-12-31T16:52:00Z")!!.let { it.nom to it.pourcentage })
+        assertEquals("Éclipse de Lune par la pénombre", a("2027-02-20T23:12:44Z")!!.nom)
+    }
+
+    @Test
+    fun `le bandeau de l'eclipse tourne la vue vers l'ombre`() {
+        heure = { java.time.Instant.parse("2027-08-02T10:06:35Z").toEpochMilli() }
+        try {
+            ouvrir(exemple)
+            ecran.onNodeWithText("100 % du Soleil caché au cœur de l’ombre", substring = true).assertIsDisplayed()
+            ecran.onNodeWithText("Éclipse de Soleil totale").performClick()
+            capturer("25-eclipse")
+        } finally {
+            heure = System::currentTimeMillis
+        }
+    }
+
+    @Test
+    fun `le soleil et la lune passent loin derriere la Terre`() {
+        val ciel = Ciel(java.time.Instant.parse("2027-01-01T12:00:00Z").toEpochMilli())
+        val (terre, focale) = 432f to 648f
+        // De face, la Lune est dans notre dos ; de l'autre côté, elle est derrière la Terre, au centre.
+        assertNull(placer(ciel.lune, ciel.eloignement, -73.9f, -16.3f, terre, focale, 34f))
+        val cachee = placer(ciel.lune, ciel.eloignement, 106.1f, 16.3f, terre, focale, 34f)!!
+        assertEquals(0f, sqrt(cachee.x * cachee.x + cachee.y * cachee.y), 8f)
+        // La Terre tourne vers l'est : la Lune traverse l'écran et finit par sortir de derrière la planète.
+        val sortie = placer(ciel.lune, ciel.eloignement, 106.1f + 37, 16.3f, terre, focale, 34f)!!
+        assertTrue("${sortie.x}", kotlin.math.abs(sortie.x) in 440f..540f)
+        // Trois axes perpendiculaires, et la face visible tournée vers la Terre.
+        val axes = axesLune(ciel, 40f, 20f).toList().chunked(3)
+        for (i in 0..2) for (j in 0..2) assertEquals(if (i == j) 1f else 0f, axes[i].zip(axes[j]).map { (a, b) -> a * b }.sum(), 0.01f)
+        val vers = projeter(ciel.lune, 40f, 20f)
+        assertEquals(-1f, axes[0][0] * vers.x + axes[0][1] * vers.y + axes[0][2] * vers.z, 0.001f)
     }
 
     @Test

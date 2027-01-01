@@ -1,6 +1,6 @@
-"""Fabrique les images du globe et la table des pays, embarquées dans l'application.
+"""Fabrique les images du globe et de la Lune et la table des pays, embarquées dans l'application.
 
-Sources, libres de droits : NASA (Blue Marble et Black Marble, par le service GIBS) et Natural Earth (frontières).
+Sources, libres de droits : NASA (Blue Marble et Black Marble, par le service GIBS ; la Lune vue par la sonde LRO) et Natural Earth (frontières).
 Depuis la racine du projet : uv run --with pillow --with numpy outils/images-terre.py DOSSIER_DE_TRAVAIL
 """
 import io
@@ -20,6 +20,7 @@ GIBS = "https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&RE
 FRONTIERES = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_{}_admin_0_countries.geojson"
 COUCHES = {"jour": "BlueMarble_ShadedRelief_Bathymetry", "nuit": "VIIRS_Black_Marble"}
 TRAITS = {"jour": ((255, 255, 255), 0.45), "nuit": ((150, 175, 215), 0.4)}  # couleur et force des frontières
+LUNE = "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_1k.jpg"  # sonde LRO, face visible au centre
 MONDE = (-180, -90, 180, 90)
 BLOC, COTE_BLOC = 45, 4096  # degrés et pixels d'une image demandée à la NASA
 TUILE = 512  # pixels, plus un de chaque côté pour que les tuiles se raccordent
@@ -117,6 +118,7 @@ def main() -> None:
         ouest, nord = -180 + BLOC * i, 90 - BLOC * j
         demandes.append((demande(m, (ouest, nord - BLOC, ouest + BLOC, nord), COTE_BLOC, COTE_BLOC), travail / f"bloc-{m}-{i}-{j}.jpg"))
     demandes += [(FRONTIERES.format(e), travail / f"pays{e}.geojson") for e in ("50m", "10m")]
+    demandes.append((LUNE, travail / "lune.jpg"))
     with ThreadPoolExecutor(6) as equipe:
         list(equipe.map(lambda d: telecharger(*d), demandes))
     images, assets = RES / "res/drawable-nodpi", RES / "assets"
@@ -126,6 +128,8 @@ def main() -> None:
     traits = calque((4096, 2048), MONDE, [a for _, c in pays(travail / "pays50m.geojson") for a in c], 1.2)
     for m in COUCHES:
         embellir(Image.open(travail / f"terre-{m}.jpg").convert("RGB"), m, traits).save(images / f"terre_{m}.webp", quality=84, method=6)
+
+    Image.open(travail / "lune.jpg").convert("RGB").save(images / "lune.webp", quality=84, method=6)
 
     # De près : des tuiles. Un fichier par moment : la place de chaque tuile (entiers de 4 octets), puis les tuiles.
     with ProcessPoolExecutor(6) as equipe:

@@ -1,5 +1,8 @@
 package fr.sentinelle.ui
 
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.view.ViewGroup
@@ -8,7 +11,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,7 +22,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -36,30 +37,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import fr.sentinelle.donnees.Courbe
 import java.time.LocalDate
 
-/** Hauteur du graphique de Google. */
-private val HAUTEUR = 262.dp
+/** La place donnée à la page de Google pour qu'elle dessine ; ensuite, seule la hauteur du graphique est montrée. */
+private val HAUTEUR = 280.dp
 private const val PAUSE = 1_500L // millisecondes
 
-/** Les couleurs de l'application sur la page de Google. Si Google change sa page, le graphique reprend simplement son aspect d'origine. */
-private fun style(couleurs: ColorScheme) = """
-html, body { background: ${css(couleurs.surfaceContainer)} !important; }
-.trends-wrapper, .embed-container, .embed-content, .embed-footer, .fe-line-chart-content-container, .fe-line-chart-legend, .fe-line-chart-legend-item,
-.line-chart-body-wrapper, .line-chart, .chart-cover { background: transparent !important; border: 0 !important; box-shadow: none !important; }
-.embed-header { min-height: 24px !important; padding: 0 16px !important; background: transparent !important; }
-.embed-header:after, .embed-title { display: none !important; }
-.embed-subtitle { margin: 0 !important; line-height: 20px !important; color: ${css(couleurs.onSurfaceVariant)} !important; }
-.fe-line-chart-legend-text { color: ${css(couleurs.onSurface)} !important; }
-.embed-footer, .embed-logo { display: none !important; }
-svg path[fill="none"] { stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 3px 6px rgba(91, 157, 245, .45)); }
-svg rect[fill="#e0e0e0"], svg rect[fill="#9e9e9e"] { fill: ${css(couleurs.outlineVariant)}; }
-svg text[fill="#9e9e9e"], svg text[fill="#bdbdbd"] { fill: ${css(couleurs.onSurfaceVariant)}; }
-.fe-line-chart-tooltip { background: ${css(couleurs.surfaceContainerHighest)} !important; border: 0 !important; border-radius: 10px !important; color: ${css(couleurs.onSurface)} !important; }
-.fe-line-chart-tooltip * { color: ${css(couleurs.onSurface)} !important; }
-"""
 private fun css(couleur: CouleurCompose) = "#%06X".format(couleur.toArgb() and 0xFFFFFF)
 
-private fun habiller(couleurs: ColorScheme) =
-    "(() => { const s = new CSSStyleSheet(); s.replaceSync(`${style(couleurs)}`); document.adoptedStyleSheets = [s]; })()"
+/** `assets/courbe.js` aux couleurs de l'application : le graphique de Google, allégé, avec des aires sous les courbes et le moment du pic. */
+internal fun habiller(script: String, couleurs: ColorScheme, sombre: Boolean): String = mapOf(
+    "fond" to css(couleurs.surfaceContainer), "pastille" to css(couleurs.surfaceContainerHighest), "bulle" to css(couleurs.surfaceContainerHighest),
+    "texte" to css(couleurs.onSurface), "discret" to css(couleurs.onSurfaceVariant), "grille" to css(couleurs.outlineVariant),
+    "premiere" to if (sombre) "#5B9DF5" else "#1F5FBF", "seconde" to if (sombre) "#FFB454" else "#B45309",
+).entries.fold(script) { texte, (nom, valeur) -> texte.replace("$$nom$", valeur) }
 
 /**
  * L'intérêt pour les mots tapés, avec le graphique de Google Trends ; la source est citée dans les réglages. Rien ne s'affiche tant qu'aucune des `courbes`,
@@ -69,30 +58,32 @@ private fun habiller(couleurs: ColorScheme) =
 fun CarteGraphique(courbes: List<Courbe>, jour: LocalDate, modifier: Modifier = Modifier) {
     val aujourdhui = remember { LocalDate.now() }
     var essai by remember(courbes, jour) { mutableIntStateOf(0) }
-    var trace by remember(courbes, jour) { mutableStateOf(false) }
+    /** En dp ; 0 tant que rien n'est dessiné. */
+    var hauteur by remember(courbes, jour) { mutableIntStateOf(0) }
     val courbe = courbes.getOrNull(essai) ?: return
-    Column(if (trace) modifier else Modifier) {
-        if (trace) Column(Modifier.padding(16.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Courbe des recherches", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text("${courbe.lieu()} : ${courbe.mots.joinToString(" · ")}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    Column(if (hauteur > 0) modifier else Modifier) {
+        if (hauteur > 0) Text(
+            courbe.titre(jour, aujourdhui), Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp).semantics { heading() },
+            fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
+        )
         key(courbe) {
-            Graphique(courbe.graphique(jour, aujourdhui), Modifier.fillMaxWidth().reserver(trace)) { if (it) trace = true else essai++ }
+            Graphique(courbe.graphique(jour, aujourdhui), Modifier.fillMaxWidth().reserver(hauteur)) { if (it > 0) hauteur = it else essai++ }
         }
     }
 }
 
 /** La page a toujours sa vraie taille, pour que Google dessine ; elle ne prend de place à l'écran qu'une fois le graphique prêt. */
-private fun Modifier.reserver(visible: Boolean) = layout { mesurable, contraintes ->
+private fun Modifier.reserver(visible: Int) = clipToBounds().layout { mesurable, contraintes ->
     val hauteur = HAUTEUR.roundToPx()
     val page = mesurable.measure(contraintes.copy(minHeight = hauteur, maxHeight = hauteur))
-    layout(page.width, if (visible) hauteur else 0) { page.place(0, 0) }
+    layout(page.width, visible.dp.roundToPx().coerceAtMost(hauteur)) { page.place(0, 0) }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun Graphique(adresse: String, modifier: Modifier, onReponse: (Boolean) -> Unit) {
+private fun Graphique(adresse: String, modifier: Modifier, onReponse: (Int) -> Unit) {
     val contexte = LocalContext.current
+    val sombre = LocalSombre.current
     val couleurs = MaterialTheme.colorScheme
     val reponse by rememberUpdatedState(onReponse)
     val page = remember(adresse, couleurs) {
@@ -105,7 +96,7 @@ private fun Graphique(adresse: String, modifier: Modifier, onReponse: (Boolean) 
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            webViewClient = ClientGraphique(habiller(couleurs)) { reponse(it) }
+            webViewClient = ClientGraphique(habiller(contexte.assets.open("courbe.js").bufferedReader().use { it.readText() }, couleurs, sombre)) { reponse(it) }
             loadUrl(adresse)
         }
     }
@@ -113,8 +104,8 @@ private fun Graphique(adresse: String, modifier: Modifier, onReponse: (Boolean) 
     AndroidView({ page }, modifier)
 }
 
-/** « oui » : une courbe est dessinée ; « non » : Google annonce trop peu de données ; vide : pas encore de réponse. */
-private const val QUESTION = """document.querySelector('.widget-error, .has-error') ? 'non' : document.querySelector('svg path[fill="none"]') ? 'oui' : ''"""
+/** La hauteur du graphique, en pixels de la page, si une courbe est dessinée ; « non » : Google annonce trop peu de données ; vide : pas encore de réponse. */
+private const val QUESTION = """document.querySelector('.widget-error, .has-error') ? 'non' : document.querySelector('svg path[fill="none"]') ? '' + Math.ceil(document.querySelector('.line-chart svg').getBoundingClientRect().bottom + 12) : ''"""
 private const val ATTENTE = 500L // millisecondes entre deux questions
 private const val QUESTIONS = 40
 
@@ -122,7 +113,7 @@ private const val QUESTIONS = 40
  * Dit si Google a une courbe à montrer. Google refuse parfois la toute première visite, le temps de poser son cookie :
  * un seul nouvel essai, puis on renonce.
  */
-class ClientGraphique(private val habillage: String = "", private val onReponse: (Boolean) -> Unit) : WebViewClient() {
+class ClientGraphique(private val habillage: String = "", /** La hauteur du graphique, ou 0 s'il n'y en a pas. */ private val onReponse: (Int) -> Unit) : WebViewClient() {
     private var reessaye = false
     private var refuse = false
     private var fini = false
@@ -130,10 +121,10 @@ class ClientGraphique(private val habillage: String = "", private val onReponse:
 
     fun arreter() { fini = true }
 
-    private fun repondre(trace: Boolean) {
+    private fun repondre(hauteur: Int) {
         if (fini) return
         fini = true
-        onReponse(trace)
+        onReponse(hauteur)
     }
 
     /** Le graphique ne devient jamais un navigateur. */
@@ -141,7 +132,7 @@ class ClientGraphique(private val habillage: String = "", private val onReponse:
 
     override fun onReceivedHttpError(vue: WebView, demande: WebResourceRequest, reponse: WebResourceResponse) {
         if (!demande.isForMainFrame) return
-        if (reessaye) return repondre(false)
+        if (reessaye) return repondre(0)
         reessaye = true
         refuse = true
         vue.postDelayed({ if (!fini) { refuse = false; vue.loadUrl(demande.url.toString()) } }, PAUSE)
@@ -153,19 +144,21 @@ class ClientGraphique(private val habillage: String = "", private val onReponse:
 
     private fun demander(vue: WebView) {
         if (fini) return
-        if (questions++ == QUESTIONS) return repondre(false)
+        if (questions++ == QUESTIONS) return repondre(0)
         vue.evaluateJavascript(QUESTION) { lire(vue, it) }
     }
 
     internal fun lire(vue: WebView, texte: String?) {
-        when (texte?.trim('"')) {
-            "oui" -> { vue.alpha = 1f; repondre(true) }
-            "non" -> repondre(false)
+        val reponse = texte?.trim('"')
+        val hauteur = reponse?.toIntOrNull() ?: 0
+        when {
+            hauteur > 0 -> { vue.alpha = 1f; repondre(hauteur) }
+            reponse == "non" -> repondre(0)
             else -> vue.postDelayed({ demander(vue) }, ATTENTE)
         }
     }
 
     override fun onReceivedError(vue: WebView, demande: WebResourceRequest, erreur: WebResourceError) {
-        if (demande.isForMainFrame) repondre(false)
+        if (demande.isForMainFrame) repondre(0)
     }
 }

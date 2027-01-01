@@ -159,6 +159,15 @@ data class Fiche(
 data class Courbe(val pays: String, val mots: List<String>) {
     fun lieu(): String = if (pays.isEmpty()) "Monde entier" else nomPays(pays)
 
+    /** « Recherches France · 7 jours » ; pour un journal plus ancien, les dates : « Recherches France · 16 nov. – 3 déc. ». */
+    fun titre(jour: LocalDate, aujourdhui: LocalDate): String {
+        val date = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
+        val quand = if (recente(jour, aujourdhui)) "7 jours" else "${jour.minusDays(15).format(date)} – ${jour.plusDays(2).format(date)}"
+        return "Recherches ${if (pays.isEmpty()) "monde entier" else lieu()} · $quand"
+    }
+
+    private fun recente(jour: LocalDate, aujourdhui: LocalDate) = jour >= aujourdhui.minusDays(5)
+
     /** Le graphique que Google propose d'intégrer. */
     fun graphique(jour: LocalDate, aujourdhui: LocalDate): String {
         val demande = buildJsonObject {
@@ -177,7 +186,7 @@ data class Courbe(val pays: String, val mots: List<String>) {
 
     /** Heure par heure pour les derniers jours ; ensuite, Google ne donne plus qu'un point par jour. */
     private fun periode(jour: LocalDate, aujourdhui: LocalDate): String =
-        if (jour >= aujourdhui.minusDays(5)) "now 7-d" else "${jour.minusDays(15)} ${jour.plusDays(2)}"
+        if (recente(jour, aujourdhui)) "now 7-d" else "${jour.minusDays(15)} ${jour.plusDays(2)}"
 
     private fun coder(texte: String) = URLEncoder.encode(texte, "UTF-8").replace("+", "%20")
 }

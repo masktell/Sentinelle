@@ -1,5 +1,14 @@
 package fr.sentinelle.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -113,6 +122,7 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null, carte
     var calendrier by rememberSaveable { mutableStateOf(false) }
     var favoris by rememberSaveable { mutableStateOf(false) }
     var recherche by rememberSaveable { mutableStateOf(false) }
+    var iss by rememberSaveable { mutableStateOf(false) }
     var demande by rememberSaveable { mutableStateOf("") }
     /** L'article atteint par « Article suivant » : la liste s'ouvrira sur lui ; −1 pour la laisser où elle était. */
     var repere by rememberSaveable { mutableIntStateOf(-1) }
@@ -124,6 +134,7 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null, carte
     val place = etat.jours.indexOf(journal?.jour)
     val article = ouvert ?: journal?.liste(rubrique)?.getOrNull(rang)?.let { Article(journal.jour, rubrique, it) }
 
+    val voyage = remember { Voyage() }
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
             when {
@@ -166,21 +177,23 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null, carte
                     onAvant = etat.jours.getOrNull(place + 1)?.let { { modele.choisir(it) } },
                     onApres = etat.jours.getOrNull(place - 1)?.let { { modele.choisir(it) } },
                     onCalendrier = { calendrier = true },
-                    onFiche = { modele.commencerFiche(); repere = -1; rang = it }, onActualiser = modele::actualiser, onReglages = { reglages = true },
+                    onFiche = { modele.commencerFiche(); repere = -1; rang = it }, voyage = voyage, onIss = { voyage.depart = voyage.viser?.invoke(false); iss = true }, onActualiser = modele::actualiser, onReglages = { reglages = true },
                 )
             }
         }
     }
+    // Par-dessus la planète, que l'on quitte et que l'on retrouve.
+    if (iss) EcranIss(voyage) { iss = false }
     if (calendrier && journal != null) Calendrier(etat.jours, journal.jour, onJour = { calendrier = false; modele.choisir(it) }) { calendrier = false }
 }
 
 // --- Liste du jour ----------------------------------------------------------
 
 @Composable
-fun EcranListe(
+internal fun EcranListe(
     etat: Etat, journal: Journal?, rubrique: Rubrique, carte: Boolean, favoris: Boolean, nouvelleVersion: String?, listes: SaveableStateHolder,
     repere: Int, onRepere: () -> Unit, onCarte: (Boolean) -> Unit, onRubrique: (Rubrique) -> Unit, onFavoris: () -> Unit, onRecherche: () -> Unit, onArticle: (Article) -> Unit,
-    onAvant: (() -> Unit)?, onApres: (() -> Unit)?, onCalendrier: () -> Unit, onFiche: (Int) -> Unit, onActualiser: () -> Unit, onReglages: () -> Unit,
+    onAvant: (() -> Unit)?, onApres: (() -> Unit)?, onCalendrier: () -> Unit, onFiche: (Int) -> Unit, voyage: Voyage, onIss: () -> Unit, onActualiser: () -> Unit, onReglages: () -> Unit,
 ) = Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (favoris) Text(
@@ -246,7 +259,7 @@ fun EcranListe(
         )
         // Une position par jour et par rubrique : on retrouve sa place en revenant d'une fiche.
         if (fiches.isNotEmpty() && carte) listes.SaveableStateProvider("globe") {
-            Carte(fiches, rubrique, "${journal?.jour} $rubrique", onFiche)
+            Carte(fiches, rubrique, "${journal?.jour} $rubrique", voyage, onIss, onFiche)
         } else if (fiches.isNotEmpty()) listes.SaveableStateProvider("${journal?.jour} $rubrique") {
             val position = rememberLazyListState()
             val categories = remember(fiches) { parCategorie(fiches) }
@@ -429,7 +442,13 @@ fun EcranFiche(
         )
     }
     HorizontalDivider()
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+    val defilement = rememberScrollState()
+    val portee = rememberCoroutineScope()
+    /** Où commencent le graphique et la partie qui défile, à l'écran. */
+    var graphique by remember { mutableFloatStateOf(0f) }
+    var hautPage by remember { mutableFloatStateOf(0f) }
+    var hauteurGraphique by remember { mutableIntStateOf(0) }
+    Column(Modifier.weight(1f).onGloballyPositioned { hautPage = it.positionInRoot().y }.verticalScroll(defilement).padding(bottom = 32.dp)) {
         if (fiche.image != null) Photo(fiche, Modifier.fillMaxWidth().aspectRatio(16f / 10f), null)
         Column(Modifier.padding(horizontal = MARGE), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             if (fiche.image != null) Text(
@@ -449,18 +468,25 @@ fun EcranFiche(
                 }
             }
             Text(fiche.enBref, fontSize = 20.sp, lineHeight = 29.sp, fontWeight = FontWeight.Medium)
-            Column(Modifier.fillMaxWidth().panneau().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Pourquoi on en parle", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = genre(fiche.categorie).couleur)
-                Text(fiche.pourquoi, fontSize = 17.sp, lineHeight = 25.sp)
+            Column {
+                Column(Modifier.fillMaxWidth().panneau().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Pourquoi on en parle", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = genre(fiche.categorie).couleur)
+                    Text(fiche.pourquoi, fontSize = 17.sp, lineHeight = 25.sp)
+                }
+                // Le graphique arrive après le texte : si on lit déjà plus bas, la lecture ne doit pas sauter.
+                Box(Modifier.onGloballyPositioned { graphique = it.positionInRoot().y }.onSizeChanged { taille ->
+                    val ajout = taille.height - hauteurGraphique
+                    hauteurGraphique = taille.height
+                    if (ajout != 0 && graphique < hautPage) portee.launch { withFrameNanos {}; defilement.scrollBy(ajout.toFloat()) }
+                }) {
+                    CarteGraphique(remember(fiche, rubrique) { fiche.courbes(rubrique) }, jour, Modifier.padding(top = 20.dp).fillMaxWidth().panneau())
+                }
             }
             fiche.article.forEachIndexed { i, paragraphe ->
                 TexteFiche(paragraphe)
                 if (i == 0 && fiche.video != null) CarteVideo(fiche.video)
             }
-            Column {
-                CarteGraphique(remember(fiche, rubrique) { fiche.courbes(rubrique) }, jour, Modifier.padding(bottom = 20.dp).fillMaxWidth().panneau())
-                Sources(fiche)
-            }
+            Sources(fiche)
             if (fiche.recherches.isNotEmpty()) Volet("Recherches et pays") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(fiche.recherches.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
@@ -615,7 +641,7 @@ private val PLATEFORMES = listOf(
     "Pour choisir et classer les sujets" to "• France : Media Cloud, les flux RSS des journaux et GDELT.\n• Monde : GDELT.\n• Regroupement des titres : MiniLM. Doublons et anecdotes : Claude, d’Anthropic.",
     "Pour lire les articles" to "Bing Actualités, quand les liens déjà trouvés ne suffisent pas. Pour « Monde », il cherche d’abord dans la presse du pays concerné. Claude écrit ensuite la fiche.",
     "Pour la courbe des recherches" to "Google Trends. Elle est ajoutée une fois les sujets choisis : elle ne compte pas dans le classement.",
-    "Pour les images et les lieux" to "• Vidéos : YouTube.\n• Photos : les articles eux-mêmes, sinon YouTube ou Wikimedia Commons.\n• Position des villes françaises : geo.api.gouv.fr, un service public.\n• Position des satellites en temps réel : CelesTrak. CSO est militaire : sa position est estimée d’après les relevés d’observateurs amateurs (mmccants.org).",
+    "Pour les images et les lieux" to "• Vidéos : YouTube.\n• Photos : les articles eux-mêmes, sinon YouTube ou Wikimedia Commons.\n• Position des villes françaises : geo.api.gouv.fr, un service public.\n• Position des satellites en temps réel : CelesTrak. Les trois CSO sont militaires : leur position est estimée d’après les relevés d’observateurs amateurs (mmccants.org).",
 )
 
 @Composable
@@ -645,7 +671,7 @@ private fun Credits() {
     Text(
         "Titres de presse : Media Cloud, GDELT et flux RSS des journaux. Les articles, photos et vidéos appartiennent aux médias cités dans chaque fiche. " +
             "Courbes des recherches : source des données, Google Trends (https://www.google.com/trends). " +
-            "Images de la Terre, modèle de l’ISS : NASA. Orbites des satellites : CelesTrak et Mike McCants. Frontières : Natural Earth. Câbles sous-marins : © les contributeurs d’OpenStreetMap (licence ODbL), complétés par des tracés simplifiés.",
+            "Images de la Terre et de la Lune, modèle et vidéos en direct de l’ISS : NASA. Orbites des satellites : CelesTrak et Mike McCants. Frontières : Natural Earth. Câbles sous-marins : © les contributeurs d’OpenStreetMap (licence ODbL), complétés par des tracés simplifiés.",
         style = MaterialTheme.typography.bodySmall, color = discret,
     )
 }

@@ -4,13 +4,15 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
+import android.graphics.Paint
+import android.graphics.Canvas
 import android.opengl.EGLExt
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import android.util.Log
 import fr.sentinelle.R
-import fr.sentinelle.donnees.Point
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
@@ -22,20 +24,22 @@ import kotlin.concurrent.thread
 import kotlin.math.log2
 
 /** Un point à dessiner : position en pixels depuis le centre du globe (y vers le haut), couleur, rayon en pixels. */
-internal class Repere3D(val x: Float, val y: Float, val z: Float, val rouge: Float, val vert: Float, val bleu: Float, val rayon: Float)
+internal class Repere3D(val x: Float, val y: Float, val z: Float, val rouge: Float, val vert: Float, val bleu: Float, val rayon: Float, val sujets: Int = 1)
 
-/** Une image du globe. `rayon` en pixels ; angles en degrés. `france` : entourer ses territoires. `avance` : le chemin fait par les lumières des câbles, en radians. `soleil` : l'endroit où il est au zénith. `fond` : la couleur autour de la planète. */
-internal class Scene(val longitude: Float, val latitude: Float, val rayon: Float, val zoom: Float, val reperes: List<Repere3D>, val france: Boolean, val avance: Float, val satellites: List<Pose>, val soleil: Point, val fond: FloatArray) {
+/** Une image du globe. `rayon` en pixels ; angles en degrés. `france` : entourer ses territoires. `avance` : le chemin fait par les lumières des câbles, en radians. `ciel` : où sont le Soleil et la Lune. `fond` : la couleur autour de la planète. */
+internal class Scene(val longitude: Float, val latitude: Float, val rayon: Float, val zoom: Float, val reperes: List<Repere3D>, val france: Boolean, val avance: Float, val satellites: List<Pose>, val ciel: Ciel, val fond: FloatArray) {
     /** La direction du Soleil, vue de face : x vers la droite, y vers le haut, z vers nous. */
-    val lumiere = projeter(soleil, longitude, latitude).let { floatArrayOf(it.x, it.y, it.z) }
+    val lumiere = projeter(ciel.soleil, longitude, latitude).let { floatArrayOf(it.x, it.y, it.z) }
+    /** La place de la Lune, vue de face elle aussi, en rayons de la Terre. */
+    val lune = projeter(ciel.lune, longitude, latitude).let { p -> ciel.eloignement.toFloat().let { floatArrayOf(p.x * it, p.y * it, p.z * it) } }
 }
 
 /**
  * La Terre, dessinée par la puce graphique : pour chaque pixel, le point du globe qui s'y trouve.
  *
- * Une face est au soleil, l'autre dans la nuit avec les lumières des villes, selon l'heure et la saison (`Soleil.kt`).
+ * Une face est au soleil, l'autre dans la nuit avec les lumières des villes, selon l'heure et la saison (`Soleil.kt`), avec l'ombre de la Lune pendant une éclipse.
  * De près, des tuiles plus fines remplacent l'image du globe entier, partout sur la planète (`Tuiles.kt`).
- * Par-dessus, les câbles sous-marins, le contour des territoires français (`Traits.kt`), les satellites (`Satellites.kt`), puis les points des sujets.
+ * Derrière elle, le Soleil et la Lune (`Ciel.kt`). Par-dessus, les câbles sous-marins, le contour des territoires français (`Traits.kt`), les satellites (`Satellites.kt`), puis les points des sujets.
  */
 @SuppressLint("ViewConstructor")
 internal class VueGlobe(contexte: Context) : GLSurfaceView(contexte) {
@@ -67,10 +71,12 @@ internal class VueGlobe(contexte: Context) : GLSurfaceView(contexte) {
         private var jour = 0
         private var nuit = 0
         private var programmeReperes = 0
+        private var chiffres = 0
         private var traits: DessinTraits? = null
         private var cables: DessinTraits.Lot? = null
         private var contours: DessinTraits.Lot? = null
         private var satellites: DessinSatellites? = null
+        private var ciel: DessinCiel? = null
         private var pile = 0
         private var index = 0
         /** La tuile de chaque couche de la pile ; −1 : libre. */
@@ -88,12 +94,14 @@ internal class VueGlobe(contexte: Context) : GLSurfaceView(contexte) {
             cables = null
             contours = null
             satellites = null
+            ciel = null
             couches.fill(-1)
             pile = creerPile()
             index = creerIndex()
             enLecture = false
             programme = programme(SOMMETS, PIXELS)
             programmeReperes = programme(SOMMETS, PIXELS_REPERES)
+            chiffres = creerChiffres()
             val dessin = DessinTraits().also { traits = it }
             val maximum = IntArray(1).also { GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, it, 0) }[0]
             // Lire l'image prend un moment : le fond s'affiche en attendant.
@@ -103,6 +111,8 @@ internal class VueGlobe(contexte: Context) : GLSurfaceView(contexte) {
                 queueEvent { jour = envoyer(terre); requestRender() }
                 val villes = BitmapFactory.decodeResource(resources, R.drawable.terre_nuit, options)
                 queueEvent { nuit = envoyer(villes); requestRender() }
+                val carteLune = BitmapFactory.decodeResource(resources, R.drawable.lune, BitmapFactory.Options().apply { inScaled = false })
+                queueEvent { if (traits === dessin) { ciel = DessinCiel(carteLune); requestRender() } }
                 val lus = Traces.lire(context.assets.open("traces.json").bufferedReader().use { it.readText() })
                 val (c, f) = Segments.cables(lus.cables) to Segments.contours(lus.france)
                 queueEvent { if (traits === dessin) { cables = dessin.Lot(c); contours = dessin.Lot(f); requestRender() } }
@@ -142,11 +152,14 @@ internal class VueGlobe(contexte: Context) : GLSurfaceView(contexte) {
             GLES30.glUniform2f(place("face"), Math.toRadians(s.longitude.toDouble()).toFloat(), Math.toRadians(s.latitude.toDouble()).toFloat())
             GLES30.glUniform3fv(place("fond"), 1, s.fond, 0)
             GLES30.glUniform3fv(place("soleil"), 1, s.lumiere, 0)
+            GLES30.glUniform3fv(place("lune"), 1, s.lune, 0)
+            GLES30.glUniform1f(place("loinSoleil"), s.ciel.eloignementSoleil.toFloat())
             GLES30.glDisable(GLES30.GL_BLEND)
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
             GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
             val dp = resources.displayMetrics.density
+            ciel?.dessiner(s, largeur, hauteur, dp)
             cables?.let { traits?.dessiner(it, s, largeur, hauteur, CABLE, 0.3f, 1 * dp, 2.2f * dp, lumiere = 0.4f) }
             if (s.france) contours?.let { traits?.dessiner(it, s, largeur, hauteur, BORDURE, 0.85f, finesse(s.zoom) * dp, finesse(s.zoom) * dp, minimum = 3.5f * dp) }
             satellites?.dessiner(s, largeur, hauteur)
@@ -163,6 +176,10 @@ internal class VueGlobe(contexte: Context) : GLSurfaceView(contexte) {
             GLES30.glUniform1i(place("nombre"), visibles.size)
             if (visibles.isNotEmpty()) {
                 GLES30.glUniform4fv(place("reperes"), visibles.size, visibles.flatMap { listOf(it.x, it.y, it.z, it.rayon) }.toFloatArray(), 0)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE5)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, chiffres)
+                GLES30.glUniform1i(place("chiffres"), 5)
+                GLES30.glUniform1fv(place("sujets"), visibles.size, FloatArray(visibles.size) { visibles[it].sujets.toFloat() }, 0)
                 GLES30.glUniform3fv(place("couleurs"), visibles.size, visibles.flatMap { listOf(it.rouge, it.vert, it.bleu) }.toFloatArray(), 0)
             }
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
@@ -171,7 +188,7 @@ internal class VueGlobe(contexte: Context) : GLSurfaceView(contexte) {
         /** Demande la première tuile qui manque à l'écran ; son arrivée provoque un nouveau dessin, donc la suivante. */
         private fun preparerTuiles(s: Scene) {
             numero++
-            val voulues = Tuiles.visibles(s.longitude, s.latitude, s.rayon, largeur, hauteur, COUCHES).flatMap { Tuiles.eclairees(it, s.soleil) }.take(COUCHES)
+            val voulues = Tuiles.visibles(s.longitude, s.latitude, s.rayon, largeur, hauteur, COUCHES).flatMap { Tuiles.eclairees(it, s.ciel.soleil) }.take(COUCHES)
             for (rang in voulues) couches.indexOf(rang).let { if (it >= 0) usages[it] = numero }
             val manquante = voulues.firstOrNull { it !in couches }
             if (manquante == null || enLecture || illisible || lecteur.isShutdown) return
@@ -237,6 +254,21 @@ private class BordsLisses : GLSurfaceView.EGLConfigChooser {
 
 private const val LARGEUR_IMAGE = 4096
 private const val REPERES = 24
+
+/** Les nombres de 0 à 63, en blanc, dans une grille de huit sur huit : dessinés avec les points, ils ne s'en détachent jamais. */
+private fun creerChiffres(): Int {
+    val cote = 64
+    val image = Bitmap.createBitmap(8 * cote, 8 * cote, Bitmap.Config.ARGB_8888)
+    val crayon = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = cote * 0.6f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+    val milieu = (crayon.descent() + crayon.ascent()) / 2
+    Canvas(image).apply { for (n in 0..63) drawText("$n", (n % 8 + 0.5f) * cote, (n / 8 + 0.5f) * cote - milieu, crayon) }
+    val numero = IntArray(1).also { GLES30.glGenTextures(1, it, 0) }[0]
+    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, numero)
+    for (nom in listOf(GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_TEXTURE_MAG_FILTER)) GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, nom, GLES30.GL_LINEAR)
+    GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, image, 0)
+    image.recycle()
+    return numero
+}
 /** L'épaisseur de la bordure, en dp : plus fine de loin, pour que les petites terres gardent un contour. */
 private fun finesse(zoom: Float) = (0.6f + 0.3f * log2(zoom)).coerceIn(0.6f, 1.6f)
 private val CABLE = floatArrayOf(0.26f, 0.85f, 0.91f)
@@ -263,7 +295,7 @@ private fun nouvelle(genre: Int, filtre: Int, remplir: () -> Unit): Int {
     return numero
 }
 
-private fun envoyer(image: Bitmap): Int {
+internal fun envoyer(image: Bitmap): Int {
     GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
     val numero = IntArray(1).also { GLES30.glGenTextures(1, it, 0) }[0]
     GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, numero)
@@ -293,7 +325,7 @@ internal fun programme(sommets: String, pixels: String): Int {
 }
 
 /** Un seul grand triangle couvre l'écran. */
-private const val SOMMETS = """#version 300 es
+internal const val SOMMETS = """#version 300 es
 void main() { gl_Position = vec4(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1., 0., 1.); }
 """
 
@@ -304,10 +336,11 @@ uniform highp sampler2DArray tuiles;
 uniform highp usampler2D index;
 uniform vec2 centre, face;
 uniform float rayon;
-uniform vec3 fond, soleil;
+uniform vec3 fond, soleil, lune;
+uniform float loinSoleil;
 out vec4 sortie;
 const float PI = 3.14159265;
-
+$ECLIPSE
 vec3 air(float jour) { return mix(vec3(.25, .42, .85), vec3(.45, .70, 1.), jour); }
 
 // L'image du globe entier, ou la tuile plus fine qui la couvre.
@@ -331,14 +364,16 @@ vec3 globe(vec2 p) {
     // La hauteur du Soleil à cet endroit : le crépuscule fond le jour dans la nuit.
     float hauteur = dot(n, soleil);
     float jour = smoothstep(float($NUIT_TOMBEE), float($JOUR_LEVE), hauteur);
+    // Éclipse de Soleil : l'ombre de la Lune passe sur la Terre.
+    float eclaire = dot(normalize(lune), soleil) > .999 ? 1. - .97 * cachee(n, lune, .2725, soleil * loinSoleil) : 1.;
     vec3 c = vec3(0.);
     if (jour > 0.) {
         vec3 clair = lire(terre, uv, planete, finesse, tuile.rg) * mix(.45, 1.12, pow(n.z, .55)) * mix(.4, 1., smoothstep(-.05, .5, hauteur));
         // Le Soleil bas dore le paysage.
-        c += jour * clair * mix(vec3(1.25, .95, .72), vec3(1.), smoothstep(0., .3, hauteur));
+        c += eclaire * jour * clair * mix(vec3(1.25, .95, .72), vec3(1.), smoothstep(0., .3, hauteur));
     }
     if (jour < 1.) c += (1. - jour) * lire(villes, uv, planete, finesse, tuile.ba) * mix(.6, 1.15, n.z);
-    return mix(c, air(jour), pow(1. - n.z, 3.) * mix(.5, .65, jour));
+    return mix(c, air(jour) * mix(1., eclaire, jour), pow(1. - n.z, 3.) * mix(.5, .65, jour));
 }
 
 void main() {
@@ -359,6 +394,8 @@ uniform vec2 centre;
 uniform int nombre;
 uniform vec4 reperes[$REPERES];
 uniform vec3 couleurs[$REPERES];
+uniform float sujets[$REPERES];
+uniform sampler2D chiffres;
 out vec4 sortie;
 void main() {
     vec2 q = gl_FragCoord.xy - centre;
@@ -369,6 +406,11 @@ void main() {
         c = mix(c, vec4(0., 0., 0., 1.), .35 * force * (1. - smoothstep(r, r * 1.7, e)));
         c = mix(c, vec4(1.), force * clamp(r - e + .5, 0., 1.));
         c = mix(c, vec4(couleurs[i], 1.), force * clamp(r * .72 - e + .5, 0., 1.));
+        if (sujets[i] > 1.5 && e < r) {
+            vec2 m = vec2(.5, -.5) * (q - reperes[i].xy) / (r * .95) + .5; // dans sa case, y vers le bas
+            float n = min(sujets[i], 63.);
+            if (all(lessThan(abs(m - .5), vec2(.5)))) c = mix(c, vec4(1.), force * textureLod(chiffres, (vec2(mod(n, 8.), floor(n / 8.)) + m) / 8., 0.).a);
+        }
     }
     sortie = c;
 }

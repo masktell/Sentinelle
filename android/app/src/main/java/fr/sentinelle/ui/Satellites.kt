@@ -17,23 +17,25 @@ import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
 
+/** Les formes en trois dimensions, dans l'ordre de `assets/satellites.bin`. `taille` : rayon à l'écran, en dp, globe vu en entier ; l'ISS est la plus grande, comme en vrai. */
+internal enum class Modele(val taille: Float) { ISS(40f), SYRACUSE(21f), CSO(13f) }
+
 /**
  * Chaque satellite est au-dessus du point de la Terre qu'il survole en ce moment. `numero` : celui du catalogue mondial ; `depart` : l'orbite
  * connue à la sortie de l'application, tant qu'aucun relevé plus récent n'a été reçu. `distance` : au centre de la Terre, rayon de la Terre 1 ;
- * l'écart est grossi pour les orbites basses et réduit pour les hautes, qui sortiraient de l'écran (en vrai : 1,07, 1,08, 4,2, 6,6 et 1,13).
- * `taille` : rayon du modèle à l'écran, en dp, globe vu en entier ; l'ISS est la plus grande, comme en vrai.
+ * l'écart est grossi pour les orbites basses et réduit pour les hautes, qui sortiraient de l'écran (en vrai : 1,07 pour l'ISS, 6,6 pour Syracuse, 1,13 et 1,08 pour CSO).
  */
-internal enum class Satellite(val numero: Int, val distance: Float, val taille: Float, depart: String) {
-    ISS(25544, 1.24f, 40f, "1 25544U 98067A   26365.95635041  .00007205  00000+0  13367-3 0  9991\n2 25544  51.6329  41.1918 0006380 189.2133 170.8740 15.50086949602413"),
-    /** Un V2 mini parmi des milliers : Starlink 36500. */
-    STARLINK(67320, 1.15f, 20f, "1 67320U 26002R   26365.27867891  .00007207  00000+0  27108-3 0  9994\n2 67320  43.0015  90.7038 0000606 237.3835 122.6958 15.27590294 56494"),
-    /** Le dixième et dernier GPS III. */
-    GPS(68791, 1.42f, 14f, "1 68791U 26087A   26365.09497524  .00000088  00000+0  00000+0 0  9990\n2 68791  54.9424 200.0076 0024034 102.1357  72.9446  2.00556059  4781"),
-    /** Syracuse 4A, géostationnaire : il tourne avec la Terre, toujours au-dessus du même point de l'équateur. */
-    SYRACUSE(49333, 1.5f, 21f, "1 49333U 21095B   27001.17599014  .00000145  00000+0  00000+0 0  9993\n2 49333   0.0256  61.3906 0001887 212.9884 295.0507  1.00272870 19937"),
-    /** CSO 1, militaire : son orbite est observée par des amateurs, rarement ; sa place sur l'orbite est donc une estimation. */
-    CSO(43866, 1.19f, 13f, "1 43866U 18106A   26267.05670216 0.00000000  00000-0  00000-0 0    06\n2 43866  98.6273 205.4074 0001670 358.6811   1.3188 14.26736852    07");
+internal enum class Satellite(val numero: Int, val modele: Modele, val distance: Float, depart: String) {
+    ISS(25544, Modele.ISS, 1.24f, "1 25544U 98067A   26365.95635041  .00007205  00000+0  13367-3 0  9991\n2 25544  51.6329  41.1918 0006380 189.2133 170.8740 15.50086949602413"),
+    /** Les deux Syracuse 4 sont géostationnaires : ils tournent avec la Terre, toujours au-dessus du même point de l'équateur. */
+    SYRACUSE_4A(49333, Modele.SYRACUSE, 1.5f, "1 49333U 21095B   27001.17599014  .00000145  00000+0  00000+0 0  9993\n2 49333   0.0256  61.3906 0001887 212.9884 295.0507  1.00272870 19937"),
+    SYRACUSE_4B(57214, Modele.SYRACUSE, 1.5f, "1 57214U 23093B   26365.73965023  .00000000  00000+0  00000+0 0  9991\n2 57214   0.0205  19.3279 0000197 354.4316 346.2410  1.00269754  8958"),
+    /** Les trois CSO sont militaires : des amateurs observent leur orbite, rarement ; leur place sur l'orbite est donc une estimation. */
+    CSO_1(43866, Modele.CSO, 1.19f, "1 43866U 18106A   26267.05670216 0.00000000  00000-0  00000-0 0    06\n2 43866  98.6273 205.4074 0001670 358.6811   1.3188 14.26736852    07"),
+    CSO_2(47305, Modele.CSO, 1.15f, "1 47305U 20104A   26228.07801686 0.00000000  00000-0  00000-0 0    05\n2 47305  97.3522 167.8652 0002125  70.0965 289.9033 15.26904832    05"),
+    CSO_3(63156, Modele.CSO, 1.19f, "1 63156U 25044A   26257.06189853 0.00000000  00000-0  00000-0 0    01\n2 63156  98.6196 195.5628 0003136 359.6920   0.3079 14.26736992    03");
 
+    val taille get() = modele.taille
     @Volatile var orbite: Orbite = requireNotNull(lireOrbite(depart, numero)) { name }
 
     /** Le point de la Terre qu'il survole à cet instant ; `avance` : radians de plus sur son orbite. */
@@ -59,15 +61,21 @@ private const val PRES = 1.8f
 private const val TROP_PRES = 3f
 
 /** Un satellite à dessiner. `x`, `y`, `z` : sa position vue de face, rayon de la Terre 1 ; `axes` : ses trois axes, l'un après l'autre ; `rayon` en pixels. */
-internal class Pose(val satellite: Satellite, val x: Float, val y: Float, val z: Float, val axes: FloatArray, val rayon: Float, val force: Float)
+internal class Pose(val satellite: Satellite, val x: Float, val y: Float, val z: Float, val axes: FloatArray, val rayon: Float, val force: Float) {
+    /** Le doigt est-il dessus ? `ou` : depuis le centre de la Terre, `terre` : son rayon, `portee` : la distance permise, en pixels. Faux si la Terre ou la pop-up cache le satellite. */
+    fun touche(ou: Offset, terre: Float, portee: Float): Boolean {
+        val ici = Offset(x * terre, -y * terre)
+        return force > 0.5f && (z >= 0 || ici.getDistance() > terre) && (ou - ici).getDistance() <= max(portee, rayon)
+    }
+}
 
 /** La distance au centre de la Terre : assez haut pour qu'aucune partie du satellite ne touche la planète. `rayon` : celui de la planète entière, en pixels. */
 internal fun Satellite.altitude(rayon: Float, densite: Float) = max(distance, 1 + taille * densite / rayon)
 
 private fun presence(zoom: Float) = ((TROP_PRES - zoom) / (TROP_PRES - PRES)).coerceIn(0f, 1f)
 
-/** En dp. Les satellites grandissent avec la planète, un peu moins vite qu'elle. */
-private fun grosseur(s: Satellite, zoom: Float) = s.taille * zoom.pow(0.7f)
+/** En dp. Les satellites grandissent avec la planète, un peu moins vite qu'elle, et rapetissent avec elle. */
+private fun grosseur(s: Satellite, zoom: Float) = s.taille * if (zoom < 1) zoom else zoom.pow(0.7f)
 
 /** 0 sous la pop-up, pour qu'elle reste lisible ; 1 à `marge` pixels d'elle. */
 internal fun decouvert(ou: Offset, bulle: Rect?, marge: Float): Float {
@@ -106,8 +114,8 @@ internal fun poses(regard: Regard, rayon: Float, largeur: Float, hauteur: Float,
     }
 }
 
-private fun norme(v: FloatArray) = hypot(hypot(v[0], v[1]), v[2]).coerceAtLeast(1e-9f).let { n -> FloatArray(3) { v[it] / n } }
-private fun croix(a: FloatArray, b: FloatArray) = floatArrayOf(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+internal fun norme(v: FloatArray) = hypot(hypot(v[0], v[1]), v[2]).coerceAtLeast(1e-9f).let { n -> FloatArray(3) { v[it] / n } }
+internal fun croix(a: FloatArray, b: FloatArray) = floatArrayOf(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 private val DESCEND = Color(0xFF43D9E8)
 private val MONTE = Color(0xFF6FE3A5)
@@ -127,7 +135,7 @@ internal fun DrawScope.satellites(regard: Regard, rayon: Float, temps: Float, mo
         // Pas de liaison depuis l'autre côté de la Terre.
         val vu = (profondeur / 0.2f).coerceIn(0f, 1f)
         if (vu == 0f) continue
-        val portee = if (s == Satellite.GPS || s == Satellite.SYRACUSE) PORTEE_HAUTE else PORTEE
+        val portee = if (s.modele == Modele.SYRACUSE) PORTEE_HAUTE else PORTEE
         for ((n, antenne) in ANTENNES.withIndex()) {
             val lien = ((portee - ecart(dessous, antenne)) / (portee * 0.3)).coerceIn(0.0, 1.0).toFloat()
             val (sol, face) = aEcran(antenne, 1f)
@@ -150,16 +158,16 @@ internal fun DrawScope.satellites(regard: Regard, rayon: Float, temps: Float, mo
     }
 }
 
-/** `assets/satellites.bin`, fabriqué par `outils/satellites.py` : pour chaque satellite, le nombre de sommets, puis `SOMMET` octets par sommet. */
+/** `assets/satellites.bin`, fabriqué par `outils/satellites.py` : pour chaque modèle, le nombre de sommets, puis `SOMMET` octets par sommet. */
 internal class Modeles(octets: ByteArray) {
     val tampon: ByteBuffer = ByteBuffer.allocateDirect(octets.size).order(ByteOrder.nativeOrder()).put(octets).also { it.rewind() }
-    /** Pour chaque satellite : où commencent ses sommets, et combien il en a. */
+    /** Pour chaque modèle : où commencent ses sommets, et combien il en a. */
     val places: List<Pair<Int, Int>>
 
     init {
         val lecture = ByteBuffer.wrap(octets).order(ByteOrder.LITTLE_ENDIAN)
         var place = 0
-        places = Satellite.entries.map {
+        places = Modele.entries.map {
             val nombre = lecture.getInt(place)
             (place + 4 to nombre).also { place += 4 + nombre * SOMMET }
         }
@@ -172,7 +180,7 @@ internal class Modeles(octets: ByteArray) {
 /** Les satellites en trois dimensions, éclairés, cachés par la Terre quand ils passent derrière. À créer et à utiliser par la puce graphique seulement. */
 internal class DessinSatellites(modeles: Modeles) {
     private val programme = programme(SOMMETS_SATELLITES, PIXELS_SATELLITES)
-    private val objets = IntArray(Satellite.entries.size).also { GLES30.glGenVertexArrays(it.size, it, 0) }
+    private val objets = IntArray(Modele.entries.size).also { GLES30.glGenVertexArrays(it.size, it, 0) }
     private val nombres = modeles.places.map { it.second }
 
     init {
@@ -202,8 +210,8 @@ internal class DessinSatellites(modeles: Modeles) {
             GLES30.glUniform4f(place("lieu"), pose.x * s.rayon, pose.y * s.rayon, pose.z, pose.rayon)
             GLES30.glUniformMatrix3fv(place("axes"), 1, false, pose.axes, 0)
             GLES30.glUniform1f(place("force"), pose.force)
-            GLES30.glBindVertexArray(objets[pose.satellite.ordinal])
-            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, nombres[pose.satellite.ordinal])
+            GLES30.glBindVertexArray(objets[pose.satellite.modele.ordinal])
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, nombres[pose.satellite.modele.ordinal])
         }
         GLES30.glBindVertexArray(0)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)

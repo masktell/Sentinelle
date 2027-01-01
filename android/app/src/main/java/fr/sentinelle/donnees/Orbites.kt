@@ -68,15 +68,17 @@ fun lireOrbite(texte: String, numero: Int): Orbite? {
     }
 }
 
-/** Les orbites relevées, gardées sur le téléphone : une par satellite, reprise chaque jour, chaque semaine pour celles que suivent des observateurs bénévoles. */
+/** Les orbites relevées, gardées sur le téléphone : une par satellite, reprise toutes les deux heures, le rythme de CelesTrak, et chaque jour pour celles que suivent des observateurs bénévoles. */
 class Releves(private val dossier: File, private val http: Http = HttpReel, private val fil: CoroutineDispatcher = Dispatchers.IO) {
     /** Les orbites connues, par numéro de satellite ; sans réseau, les dernières reçues. */
     suspend fun lire(numeros: List<Int>, maintenant: Long = System.currentTimeMillis()): Map<Int, Orbite> = withContext(fil) {
+        // Une seule archive décrit tous les satellites suivis par les bénévoles : elle n'est demandée qu'une fois.
+        val archive = lazy { try { http.lire(OBSERVATEURS) } catch (_: IOException) { null } }
         numeros.mapNotNull { numero ->
             val fichier = File(dossier, "$numero.txt")
             val benevoles = numero in BENEVOLES
-            if (maintenant - fichier.lastModified() > (if (benevoles) 7 else 1) * 86_400_000L) try {
-                val recu = http.lire(if (benevoles) OBSERVATEURS else "$CELESTRAK$numero")
+            if (maintenant - fichier.lastModified() > (if (benevoles) 24 else 2) * 3_600_000L) try {
+                val recu = if (benevoles) archive.value ?: throw IOException("archive absente") else http.lire("$CELESTRAK$numero")
                 val lignes = (if (benevoles) deballer(recu) else ByteArrayInputStream(recu)).bufferedReader().useLines { toutes ->
                     toutes.filter { it.startsWith("1 $numero") || it.startsWith("2 $numero") }.take(2).joinToString("\n")
                 }
@@ -94,6 +96,6 @@ class Releves(private val dossier: File, private val http: Http = HttpReel, priv
         const val CELESTRAK = "https://celestrak.org/NORAD/elements/gp.php?FORMAT=TLE&CATNR="
         /** Les satellites militaires absents de CelesTrak, suivis à l'œil par des observateurs amateurs. */
         const val OBSERVATEURS = "https://www.mmccants.org/tles/classfd.zip"
-        private val BENEVOLES = setOf(43866)
+        private val BENEVOLES = setOf(43866, 47305, 63156)
     }
 }

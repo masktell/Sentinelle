@@ -1,9 +1,22 @@
 package fr.sentinelle.ui
 
+import androidx.compose.ui.graphics.Color as CouleurCompose
+import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.AnimatedVisibility
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
@@ -17,6 +30,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,16 +49,59 @@ private val YOUTUBE = Regex("""https://www\.youtube\.com/watch\?v=([\w-]{11})"""
 fun lecteurIntegre(url: String): String? =
     YOUTUBE.matchEntire(url)?.let { "https://www.youtube.com/embed/${it.groupValues[1]}?autoplay=1&playsinline=1&rel=0&hl=fr" }
 
-/** Lit la vidéo sur place, avec le plein écran. La lecture s'arrête quand on quitte la fiche ou l'application. */
+/** Le lecteur sans barre, ni plein écran, ni annotations, avec les réglages prévus par YouTube ; `muet` : sans le son. */
+fun lecteurNu(url: String, muet: Boolean): String? =
+    lecteurIntegre(url)?.let { "$it&controls=0&disablekb=1&fs=0&iv_load_policy=3" + if (muet) "&mute=1" else "" }
+
+/** « true » quand la vidéo avance et que YouTube a fini de montrer le titre et le bouton pause, affichés à chaque démarrage. */
+private const val IMAGE_SEULE = """(function () {
+    var video = document.querySelector('video');
+    if (!video || video.paused || video.readyState < 3) return false;
+    return !Array.from(document.querySelectorAll('.player-control-play-pause-icon, .ytmVideoInfoLink, .ytp-large-play-button, .ytp-chrome-top'))
+        .some(function (e) { return e.getBoundingClientRect().width > 0 && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }); });
+})()"""
+/** « etroite » si l'image est diffusée entre deux bandes noires, « large » si elle va jusqu'aux bords ; rien quand il fait trop sombre pour le dire. */
+private const val BANDES = """(function () {
+    var video = document.querySelector('video');
+    if (!video || video.readyState < 3) return '';
+    try {
+        var toile = window.toileBandes || (window.toileBandes = document.createElement('canvas'));
+        toile.width = 64; toile.height = 36;
+        var dessin = toile.getContext('2d', { willReadFrequently: true });
+        dessin.drawImage(video, 0, 0, 64, 36);
+        var p = dessin.getImageData(0, 0, 64, 36).data;
+        function clarte(debut, fin) {
+            var m = 0;
+            for (var y = 1; y < 35; y++) for (var x = debut; x < fin; x++) { var i = 4 * (64 * y + x); m = Math.max(m, p[i], p[i + 1], p[i + 2]); }
+            return m;
+        }
+        var bords = Math.max(clarte(0, 7), clarte(57, 64));
+        return bords > 32 ? 'large' : bords < 20 && clarte(8, 55) > 60 ? 'etroite' : '';
+    } catch (e) { return ''; }
+})()"""
+private const val REGARD = 300L // millisecondes
+/** Au-delà, la page est montrée telle quelle : YouTube a sans doute un message à donner. */
+private const val PATIENCE = 20_000L
+
+/**
+ * Lit la vidéo sur place, avec le plein écran. La lecture s'arrête quand on quitte la fiche ou l'application.
+ * `nu` : l'image seule. Les touches passent au travers, pour que les commandes ne s'affichent pas ; la page peut toujours défiler.
+ * Un écran noir couvre le lecteur tant que l'image n'est pas seule. `onBandes` dit alors si elle est bordée de deux bandes noires.
+ */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun LecteurVideo(adresse: String, verticale: Boolean, modifier: Modifier = Modifier) {
+fun LecteurVideo(adresse: String, verticale: Boolean, modifier: Modifier = Modifier, nu: Boolean = false, onBandes: (etroite: Boolean) -> Unit = {}) {
     val activite = LocalActivity.current
     val contexte = LocalContext.current
     val liens = LocalUriHandler.current
+    var seule by remember { mutableStateOf(false) }
+    var couvert by remember { mutableStateOf(nu) }
+    var interrompu by remember { mutableStateOf(false) }
     var pleinEcran by remember { mutableStateOf<PleinEcran?>(null) }
     val page = remember {
-        WebView(contexte).apply {
+        object : WebView(contexte) {
+            override fun dispatchTouchEvent(geste: MotionEvent) = if (nu) false else super.dispatchTouchEvent(geste)
+        }.apply {
             // Sans taille imposée, la page se croit haute de zéro : le son passe, mais l'image reste invisible.
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setBackgroundColor(Color.BLACK)
@@ -83,7 +140,27 @@ fun LecteurVideo(adresse: String, verticale: Boolean, modifier: Modifier = Modif
     }
     LifecycleResumeEffect(page) {
         page.onResume()
-        onPauseOrDispose { page.onPause() }
+        // Sans commandes, rien ne permettrait de relancer un direct interrompu.
+        if (nu && interrompu) page.reload()
+        onPauseOrDispose { interrompu = true; seule = false; couvert = nu; page.onPause() }
+    }
+    val bandes by rememberUpdatedState(onBandes)
+    if (nu) LaunchedEffect(page) {
+        var attente = 0L
+        var tour = 0
+        var avant = ""
+        while (true) {
+            // Deux réponses identiques de suite, pour ne pas suivre une image passagère ; puis un coup d'œil toutes les trois secondes.
+            if (couvert || tour++ % 10 == 0) page.evaluateJavascript(BANDES) { brut ->
+                val lu = brut?.trim('"').orEmpty()
+                if (lu.isNotEmpty() && lu == avant) bandes(lu == "etroite")
+                if (lu.isNotEmpty()) avant = lu
+            }
+            page.evaluateJavascript(IMAGE_SEULE) { seule = it == "true" }
+            delay(REGARD)
+            attente = if (seule) 0 else attente + REGARD
+            couvert = !seule && attente < PATIENCE
+        }
     }
     DisposableEffect(page) {
         onDispose {
@@ -91,7 +168,12 @@ fun LecteurVideo(adresse: String, verticale: Boolean, modifier: Modifier = Modif
             page.destroy()
         }
     }
-    AndroidView({ page }, modifier)
+    Box(modifier) {
+        AndroidView({ page }, Modifier.fillMaxSize())
+        AnimatedVisibility(couvert, Modifier.fillMaxSize(), enter = EnterTransition.None, exit = fadeOut()) {
+            Box(Modifier.fillMaxSize().background(CouleurCompose.Black), Alignment.Center) { Text("Connexion au direct…", color = CouleurCompose(0xFF9AA0A8), fontSize = 14.sp) }
+        }
+    }
 }
 
 /** La vidéo posée par-dessus toute l'application, sans les barres du téléphone, et en paysage si elle n'est pas verticale. */

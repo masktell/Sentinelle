@@ -1,5 +1,7 @@
 package fr.sentinelle
 
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -61,7 +63,10 @@ import fr.sentinelle.ui.BandeauVersion
 import fr.sentinelle.ui.CLAIR
 import fr.sentinelle.ui.Calendrier
 import fr.sentinelle.ui.ClientGraphique
+import fr.sentinelle.ui.habiller
+import fr.sentinelle.ui.DIRECTS
 import fr.sentinelle.ui.EcranFiche
+import fr.sentinelle.ui.EcranIss
 import fr.sentinelle.ui.EcranReglages
 import fr.sentinelle.ui.Genre
 import fr.sentinelle.ui.JournalViewModel
@@ -72,6 +77,8 @@ import fr.sentinelle.ui.ThemeSentinelle
 import fr.sentinelle.ui.clientPhotos
 import fr.sentinelle.ui.estSombre
 import fr.sentinelle.ui.lecteurIntegre
+import fr.sentinelle.ui.largeurVideo
+import fr.sentinelle.ui.lecteurNu
 import fr.sentinelle.ui.genre
 import fr.sentinelle.ui.parCategorie
 import fr.sentinelle.ui.voile
@@ -411,7 +418,7 @@ class EcransTest {
         assertEquals("Monde entier", match.courbes(Rubrique.MONDE).last().lieu())
         assertEquals(emptyList<Courbe>(), ancien.copy(pays = listOf("CN"), volumeFrance = 0).courbes(Rubrique.MONDE))
         ecran.setContent { ThemeSentinelle { EcranFiche(match, Rubrique.MONDE, LocalDate.of(2026, 12, 26)) {} } }
-        ecran.onNodeWithText("Courbe des recherches").assertDoesNotExist() // tant que Google n'a rien dessiné
+        ecran.onNodeWithText("Recherches Royaume-Uni", substring = true).assertDoesNotExist() // tant que Google n'a rien dessiné
     }
 
     @Test
@@ -426,11 +433,17 @@ class EcransTest {
         )
         val ancienne = Courbe("FR", listOf("a b")).graphique(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 27))
         assertTrue("2026-11-16 2026-12-03" in java.net.URLDecoder.decode(ancienne, "UTF-8"))
+        val (recent, aujourdhui) = LocalDate.of(2026, 12, 26) to LocalDate.of(2026, 12, 27)
+        assertEquals("Recherches Royaume-Uni · 7 jours", courbe.titre(recent, aujourdhui))
+        assertEquals("Recherches monde entier · 7 jours", courbe.copy(pays = "").titre(recent, aujourdhui))
+        assertEquals("Recherches France · 16 nov. – 3 déc.", courbe.copy(pays = "FR").titre(LocalDate.of(2026, 12, 1), aujourdhui))
+        val script = ApplicationProvider.getApplicationContext<android.content.Context>().assets.open("courbe.js").bufferedReader().use { it.readText() }
+        assertNull(Regex("""\$[a-z]+\$""").find(habiller(script, androidx.compose.material3.darkColorScheme(), true))?.value) // toutes les couleurs sont posées
     }
 
     @Test
     fun `un graphique refuse deux fois ou sans assez de donnees ne s'affiche pas`() {
-        val reponses = mutableListOf<Boolean>()
+        val reponses = mutableListOf<Int>()
         val client = ClientGraphique { reponses += it }
         val vue = WebView(ApplicationProvider.getApplicationContext())
         val refus = WebResourceResponse("text/html", "utf-8", 429, "Too Many Requests", emptyMap(), null)
@@ -444,12 +457,12 @@ class EcransTest {
         }
         client.onReceivedHttpError(vue, demande(false), refus)
         client.onReceivedHttpError(vue, demande(true), refus)
-        assertEquals(emptyList<Boolean>(), reponses)
+        assertEquals(emptyList<Int>(), reponses)
         client.onReceivedHttpError(vue, demande(true), refus)
         client.onReceivedHttpError(vue, demande(true), refus)
-        assertEquals(listOf(false), reponses)
-        for ((texte, attendu) in listOf("\"oui\"" to listOf(true), "\"non\"" to listOf(false), "\"\"" to emptyList(), null to emptyList())) {
-            val lues = mutableListOf<Boolean>()
+        assertEquals(listOf(0), reponses)
+        for ((texte, attendu) in listOf("\"236\"" to listOf(236), "\"non\"" to listOf(0), "\"\"" to emptyList(), null to emptyList())) {
+            val lues = mutableListOf<Int>()
             ClientGraphique { lues += it }.lire(vue, texte)
             assertEquals(attendu, lues)
         }
@@ -464,6 +477,26 @@ class EcransTest {
         }.build()
         client.newCall(Request.Builder().url("https://thumb.wikimedia.org/p.jpg").build()).execute().close()
         assertEquals("Mozilla/5.0 (compatible; Sentinelle/1.0)", agent)
+    }
+
+    @Test
+    fun `l'ecran de l'ISS lance les deux directs`() {
+        var retour = false
+        ecran.setContent { ThemeSentinelle { EcranIss(onRetour = { retour = true }) } }
+        ecran.onNodeWithText("En direct", substring = true).assertDoesNotExist() // le décor seul
+        // Dans le hublot presque carré, les bandes noires sortent du cadre ; une image large y reste entière.
+        val (l, h) = 340f to 258f
+        assertTrue(largeurVideo(l, h, etroite = true) * 0.7365f in l..l * 1.06f)
+        assertTrue(largeurVideo(l, h, etroite = true) * 9 / 16 >= h)
+        assertEquals(l, largeurVideo(l, h, etroite = false))
+        assertTrue(largeurVideo(l, 201f, etroite = false) * 9 / 16 >= 201f) // le second hublot est rempli
+        ecran.onAllNodesWithText("Connexion au direct…").assertCountEquals(2) // rien de YouTube ne se voit avant l'image
+        capturer("24-iss")
+        assertEquals(2, DIRECTS.mapNotNull { lecteurNu(it, true) }.distinct().size)
+        assertEquals("https://www.youtube.com/embed/1NnJYU17ulc?autoplay=1&playsinline=1&rel=0&hl=fr&controls=0&disablekb=1&fs=0&iv_load_policy=3&mute=1", lecteurNu(DIRECTS[1], muet = true))
+        ecran.onNodeWithContentDescription("Retour").performClick()
+        ecran.waitForIdle()
+        assertTrue(retour)
     }
 
     @Test
