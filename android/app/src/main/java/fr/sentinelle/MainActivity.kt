@@ -22,10 +22,12 @@ import fr.sentinelle.donnees.Kiosque
 import fr.sentinelle.donnees.Lectures
 import fr.sentinelle.donnees.Memoire
 import fr.sentinelle.donnees.NouvelleVersion
+import fr.sentinelle.donnees.Releves
 import fr.sentinelle.ui.Apparence
 import fr.sentinelle.ui.Application
 import fr.sentinelle.ui.JournalViewModel
 import fr.sentinelle.ui.Reglages
+import fr.sentinelle.ui.Satellite
 import fr.sentinelle.ui.TailleTexte
 import fr.sentinelle.ui.ThemeSentinelle
 import fr.sentinelle.ui.chargeurPhotos
@@ -86,6 +88,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         lifecycleScope.launch { nouvelleVersion.chercher() }
+        lifecycleScope.launch { Satellite.actualiser(Releves(File(filesDir, "orbites")).lire(Satellite.entries.map { it.numero })) }
     }
 
     override fun onRestart() {

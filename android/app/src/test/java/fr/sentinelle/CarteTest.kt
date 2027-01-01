@@ -25,8 +25,10 @@ import fr.sentinelle.donnees.Lectures
 import fr.sentinelle.donnees.POINT_NEMO
 import fr.sentinelle.donnees.Point
 import fr.sentinelle.donnees.Position
+import fr.sentinelle.donnees.Releves
 import fr.sentinelle.donnees.Rubrique
 import fr.sentinelle.donnees.endroit
+import fr.sentinelle.donnees.lireOrbite
 import fr.sentinelle.donnees.lirePays
 import fr.sentinelle.ui.Apparence
 import fr.sentinelle.ui.Application
@@ -52,6 +54,7 @@ import fr.sentinelle.ui.reunir
 import fr.sentinelle.ui.tour
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -219,16 +222,43 @@ class CarteTest {
     }
 
     @Test
-    fun `les satellites suivent leur orbite`() {
-        for (s in Satellite.entries) {
-            val latitudes = (0..6000).map { s.survole(it.toFloat()).latitude }
-            val plusHaut = minOf(s.inclinaison, 180 - s.inclinaison)
-            assertEquals(s.name, plusHaut, latitudes.max(), 0.5)
-            assertEquals(s.name, -plusHaut, latitudes.min(), 0.5)
-            assertTrue(s.name, ecart(s.survole(10f), s.survole(10.1f)) <= 1.0) // sans saut
+    fun `les satellites sont a leur vraie place`() {
+        // Positions données par le calcul de référence (SGP4), à partir des mêmes relevés.
+        val attendues = mapOf(
+            Satellite.ISS to listOf(Point(18.68, -77.95), Point(16.36, -178.18)), Satellite.STARLINK to listOf(Point(-37.97, 39.77), Point(-39.81, 95.15)),
+            Satellite.GPS to listOf(Point(50.45, 40.78), Point(-16.28, -28.18)), Satellite.SYRACUSE to listOf(Point(-0.04, 45.51), Point(-0.03, 45.50)),
+            Satellite.CSO to listOf(Point(-4.50, 23.19), Point(32.56, 84.44)),
+        )
+        val instants = listOf("2027-01-01T12:00:00Z", "2027-01-04T07:30:00Z").map { java.time.Instant.parse(it).toEpochMilli() }
+        for ((s, points) in attendues) for ((instant, point) in instants.zip(points)) {
+            val ecart = ecart(s.survole(instant), point)
+            assertTrue("${s.name} : $ecart degrés", ecart < 0.5)
+            assertTrue(s.name, ecart(s.survole(instant), s.survole(instant + 1000)) < 0.1) // sans saut
         }
-        assertEquals(0.0, ecart(Satellite.SYRACUSE.survole(0f), Satellite.SYRACUSE.survole(500f)), 0.01) // géostationnaire
+        assertEquals(setOf(Satellite.entries.size), setOf(attendues.size))
         assertTrue(Satellite.entries.all { it == Satellite.ISS || it.taille < Satellite.ISS.taille })
+    }
+
+    @Test
+    fun `les releves des orbites sont gardes, et une panne laisse les derniers`(): Unit = runBlocking {
+        val iss = "ISS (ZARYA)\r\n1 25544U 98067A   26365.95635041  .00007205  00000+0  13367-3 0  9991\r\n2 25544  51.6329  41.1918 0006380 189.2133 170.8740 15.50086949602413\r\n"
+        val cso = "CSO 1\r\n1 43866U 18106A   26267.05670216 0.00000000  00000-0  00000-0 0    06\r\n2 43866  98.6273 205.4074 0001670 358.6811   1.3188 14.26736852    07\r\n"
+        val archive = java.io.ByteArrayOutputStream().also { java.util.zip.ZipOutputStream(it).use { z -> z.putNextEntry(java.util.zip.ZipEntry("classfd.tle")); z.write(cso.toByteArray()) } }.toByteArray()
+        val demandes = mutableListOf<String>()
+        var panne = false
+        val dossier = File(temporaire.root, "orbites")
+        val releves = Releves(dossier, { url -> demandes += url; if (panne) throw java.io.IOException("panne"); if (url == Releves.OBSERVATEURS) archive else iss.toByteArray() }, Dispatchers.Unconfined)
+        val jour = 86_400_000L
+        val debut = 1_798_800_000_000
+        val numeros = listOf(25544, 43866)
+        assertEquals(numeros.toSet(), releves.lire(numeros, debut).keys)
+        releves.lire(numeros, debut + jour / 2)
+        assertEquals(listOf(Releves.CELESTRAK + 25544, Releves.OBSERVATEURS), demandes) // pas de nouvelle demande le même jour
+        panne = true
+        assertEquals(numeros.toSet(), releves.lire(numeros, debut + 2 * jour).keys)
+        assertEquals(3, demandes.size) // CSO attend une semaine
+        assertNull(lireOrbite(iss.replace("51.6329", "52.6329"), 25544)) // ligne abîmée
+        assertNull(lireOrbite("No GP data found", 25544))
     }
 
     @Test
@@ -246,6 +276,7 @@ class CarteTest {
         val regard = Regard(12f, 30f)
         for (temps in 0..400 step 7) {
             regard.temps = temps.toFloat()
+            regard.instant = 1_798_800_000_000 + temps * 60_000L
             for (pose in poses(regard, 497f, 1080f, 1645f, 2.8f)) {
                 val axes = pose.axes.toList().chunked(3)
                 for (i in 0..2) for (j in 0..2) assertEquals(if (i == j) 1f else 0f, axes[i].zip(axes[j]).map { (a, b) -> a * b }.sum(), 0.01f)

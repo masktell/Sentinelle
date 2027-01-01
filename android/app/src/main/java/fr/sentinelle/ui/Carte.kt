@@ -103,7 +103,9 @@ internal class Regard(x: Float, y: Float, zoom: Float = 1f, montre: Int = -1, va
     var zoom by mutableFloatStateOf(zoom)
     /** Le premier sujet de la pop-up affichée, dans la liste `liste` ; −1 : aucun. */
     var montre by mutableIntStateOf(montre)
-    /** Secondes d'affichage : font avancer les satellites. */
+    /** L'heure, en millisecondes depuis 1970 : elle donne la place des satellites. */
+    var instant = System.currentTimeMillis()
+    /** Secondes d'affichage : balancent les satellites et font avancer les données qu'ils échangent. */
     var temps by mutableFloatStateOf(0f)
     /** Le chemin fait par les lumières des câbles, en radians. */
     var avance = 0f
@@ -165,6 +167,7 @@ internal fun Carte(fiches: List<Fiche>, rubrique: Rubrique, liste: String, onFic
         }
         // Le Soleil avance d'un degré en quatre minutes : le recalculer toutes les dix secondes suffit.
         if (doigt.horloge / 10_000 != doigt.soleil) { doigt.soleil = doigt.horloge / 10_000; regard.soleil = soleil(System.currentTimeMillis()) }
+        regard.instant = System.currentTimeMillis()
         if (anime) {
             regard.avance = (regard.avance + VITESSE_CABLES / regard.zoom * secondes) % ONDE
             regard.temps += secondes

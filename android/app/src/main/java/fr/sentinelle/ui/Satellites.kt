@@ -6,12 +6,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.dp
+import fr.sentinelle.donnees.Orbite
 import fr.sentinelle.donnees.Point
+import fr.sentinelle.donnees.lireOrbite
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.PI
-import kotlin.math.asin
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -19,29 +18,32 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * Inclinaisons et durées d'un tour réelles, passées en accéléré (`ACCELERE`). `distance` : au centre de la Terre, rayon de la Terre 1 ;
- * l'écart est grossi pour les orbites basses et réduit pour les hautes, qui sortiraient de l'écran (en vrai : 1,07, 1,09, 4,2, 6,6 et 1,13).
- * `minutes` : la durée d'un tour. `noeud` : la longitude où l'orbite coupe l'équateur, choisie pour les séparer.
+ * Chaque satellite est au-dessus du point de la Terre qu'il survole en ce moment. `numero` : celui du catalogue mondial ; `depart` : l'orbite
+ * connue à la sortie de l'application, tant qu'aucun relevé plus récent n'a été reçu. `distance` : au centre de la Terre, rayon de la Terre 1 ;
+ * l'écart est grossi pour les orbites basses et réduit pour les hautes, qui sortiraient de l'écran (en vrai : 1,07, 1,08, 4,2, 6,6 et 1,13).
  * `taille` : rayon du modèle à l'écran, en dp, globe vu en entier ; l'ISS est la plus grande, comme en vrai.
  */
-internal enum class Satellite(val inclinaison: Double, val minutes: Double, val distance: Float, val noeud: Double, val taille: Float) {
-    ISS(51.6, 92.9, 1.24f, -40.0, 40f),
-    STARLINK(53.0, 95.5, 1.15f, 150.0, 20f),
-    GPS(55.0, 718.0, 1.42f, 60.0, 14f),
-    /** Géostationnaire : il tourne avec la Terre, toujours au-dessus du même point de l'équateur (longitude approchée). */
-    SYRACUSE(0.0, Double.POSITIVE_INFINITY, 1.5f, 25.0, 21f),
-    CSO(98.6, 100.9, 1.19f, -130.0, 13f);
+internal enum class Satellite(val numero: Int, val distance: Float, val taille: Float, depart: String) {
+    ISS(25544, 1.24f, 40f, "1 25544U 98067A   26365.95635041  .00007205  00000+0  13367-3 0  9991\n2 25544  51.6329  41.1918 0006380 189.2133 170.8740 15.50086949602413"),
+    /** Un V2 mini parmi des milliers : Starlink 36500. */
+    STARLINK(67320, 1.15f, 20f, "1 67320U 26002R   26365.27867891  .00007207  00000+0  27108-3 0  9994\n2 67320  43.0015  90.7038 0000606 237.3835 122.6958 15.27590294 56494"),
+    /** Le dixième et dernier GPS III. */
+    GPS(68791, 1.42f, 14f, "1 68791U 26087A   26365.09497524  .00000088  00000+0  00000+0 0  9990\n2 68791  54.9424 200.0076 0024034 102.1357  72.9446  2.00556059  4781"),
+    /** Syracuse 4A, géostationnaire : il tourne avec la Terre, toujours au-dessus du même point de l'équateur. */
+    SYRACUSE(49333, 1.5f, 21f, "1 49333U 21095B   27001.17599014  .00000145  00000+0  00000+0 0  9993\n2 49333   0.0256  61.3906 0001887 212.9884 295.0507  1.00272870 19937"),
+    /** CSO 1, militaire : son orbite est observée par des amateurs, rarement ; sa place sur l'orbite est donc une estimation. */
+    CSO(43866, 1.19f, 13f, "1 43866U 18106A   26267.05670216 0.00000000  00000-0  00000-0 0    06\n2 43866  98.6273 205.4074 0001670 358.6811   1.3188 14.26736852    07");
 
-    /** Le point de la Terre qu'il survole. `temps` : secondes d'affichage ; `avance` : radians de plus sur son orbite. */
-    fun survole(temps: Float, avance: Double = 0.0): Point {
-        val tour = avance + if (minutes.isInfinite()) 0.0 else 2 * PI * temps * ACCELERE / (minutes * 60) + ordinal * 2.1
-        val i = Math.toRadians(inclinaison)
-        return Point(Math.toDegrees(asin(sin(i) * sin(tour))), tour((noeud + Math.toDegrees(atan2(cos(i) * sin(tour), cos(tour)))).mod(360.0).toFloat()).toDouble())
+    @Volatile var orbite: Orbite = requireNotNull(lireOrbite(depart, numero)) { name }
+
+    /** Le point de la Terre qu'il survole à cet instant ; `avance` : radians de plus sur son orbite. */
+    fun survole(instant: Long, avance: Double = 0.0): Point = orbite.survole(instant, avance)
+
+    companion object {
+        /** Remplace les orbites par des relevés plus récents. */
+        fun actualiser(releves: Map<Int, Orbite>) = entries.forEach { s -> releves[s.numero]?.let { if (it.releve > s.orbite.releve) s.orbite = it } }
     }
 }
-
-/** L'ISS fait le tour de la Terre en 46 secondes. */
-private const val ACCELERE = 120
 
 /** Des antennes au sol, réparties sur toute la planète ; la plupart suivent vraiment des satellites. */
 private val ANTENNES = listOf(
@@ -76,7 +78,7 @@ internal fun decouvert(ou: Offset, bulle: Rect?, marge: Float): Float {
 }
 
 /**
- * La place et l'attitude des satellites. Chacun avance le long de son orbite, le dos vers le ciel ; il est penché et se balance lentement,
+ * La place et l'attitude des satellites. Chacun est à sa vraie place, tourné dans le sens de sa route, le dos vers le ciel ; il est penché et se balance lentement,
  * sans quoi, vu de dessus, il ne montrerait jamais ses ailes. `rayon` : celui de la planète, en pixels.
  */
 internal fun poses(regard: Regard, rayon: Float, largeur: Float, hauteur: Float, densite: Float): List<Pose> {
@@ -84,7 +86,7 @@ internal fun poses(regard: Regard, rayon: Float, largeur: Float, hauteur: Float,
     if (force == 0f) return emptyList()
     val r = rayon * regard.zoom
     return Satellite.entries.map { s ->
-        fun vu(avance: Double) = projeter(s.survole(regard.temps, avance), regard.x, regard.y).let { floatArrayOf(it.x, it.y, it.z) }
+        fun vu(avance: Double) = projeter(s.survole(regard.instant, avance), regard.x, regard.y).let { floatArrayOf(it.x, it.y, it.z) }
         val haut = vu(0.0)
         val suite = vu(0.01)
         val monte = (0..2).map { haut[it] * suite[it] }.sum()
@@ -120,7 +122,7 @@ internal fun DrawScope.satellites(regard: Regard, rayon: Float, temps: Float, mo
         return Offset(center.x + v.x * r * distance, center.y - v.y * r * distance) to v.z
     }
     for (s in Satellite.entries) {
-        val dessous = s.survole(temps)
+        val dessous = s.survole(regard.instant)
         val (ou, profondeur) = aEcran(dessous, s.altitude(rayon, density))
         // Pas de liaison depuis l'autre côté de la Terre.
         val vu = (profondeur / 0.2f).coerceIn(0f, 1f)

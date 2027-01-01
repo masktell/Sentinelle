@@ -615,7 +615,7 @@ private val PLATEFORMES = listOf(
     "Pour choisir et classer les sujets" to "• France : Media Cloud, les flux RSS des journaux et GDELT.\n• Monde : GDELT.\n• Regroupement des titres : MiniLM. Doublons et anecdotes : Claude, d’Anthropic.",
     "Pour lire les articles" to "Bing Actualités, quand les liens déjà trouvés ne suffisent pas. Pour « Monde », il cherche d’abord dans la presse du pays concerné. Claude écrit ensuite la fiche.",
     "Pour la courbe des recherches" to "Google Trends. Elle est ajoutée une fois les sujets choisis : elle ne compte pas dans le classement.",
-    "Pour les images et les lieux" to "• Vidéos : YouTube.\n• Photos : les articles eux-mêmes, sinon YouTube ou Wikimedia Commons.\n• Position des villes françaises : geo.api.gouv.fr, un service public.",
+    "Pour les images et les lieux" to "• Vidéos : YouTube.\n• Photos : les articles eux-mêmes, sinon YouTube ou Wikimedia Commons.\n• Position des villes françaises : geo.api.gouv.fr, un service public.\n• Position des satellites en temps réel : CelesTrak. CSO est militaire : sa position est estimée d’après les relevés d’observateurs amateurs (mmccants.org).",
 )
 
 @Composable
@@ -645,7 +645,7 @@ private fun Credits() {
     Text(
         "Titres de presse : Media Cloud, GDELT et flux RSS des journaux. Les articles, photos et vidéos appartiennent aux médias cités dans chaque fiche. " +
             "Courbes des recherches : source des données, Google Trends (https://www.google.com/trends). " +
-            "Images de la Terre, modèle de l’ISS : NASA. Frontières : Natural Earth. Câbles sous-marins : © les contributeurs d’OpenStreetMap (licence ODbL), complétés par des tracés simplifiés.",
+            "Images de la Terre, modèle de l’ISS : NASA. Orbites des satellites : CelesTrak et Mike McCants. Frontières : Natural Earth. Câbles sous-marins : © les contributeurs d’OpenStreetMap (licence ODbL), complétés par des tracés simplifiés.",
         style = MaterialTheme.typography.bodySmall, color = discret,
     )
 }
