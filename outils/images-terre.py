@@ -14,7 +14,7 @@ from functools import cache
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 GIBS = "https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&SRS=EPSG:4326&FORMAT=image/jpeg&STYLES="
 FRONTIERES = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_{}_admin_0_countries.geojson"
@@ -24,9 +24,6 @@ MONDE = (-180, -90, 180, 90)
 BLOC, COTE_BLOC = 45, 4096  # degrés et pixels d'une image demandée à la NASA
 TUILE = 512  # pixels, plus un de chaque côté pour que les tuiles se raccordent
 NIVEAUX = (2, 4, 8)  # tuiles par côté de bloc : 22,5°, 11,25° et 5,6° par tuile
-# Les mêmes bornes sont dans CADRE (Globe.kt).
-FRANCE = (-9, 36, 13, 57)
-TAILLE_FRANCE = (1300, 1804)
 RES = Path("android/app/src/main")
 
 
@@ -62,8 +59,8 @@ def code(p: dict) -> str:
     return next((c for c in (p["ISO_A2"], p["ISO_A2_EH"]) if len(c) == 2 and c.isalpha()), "")
 
 
-def calque(taille: tuple, bornes: tuple, contours: list, epaisseur: float, plein: bool = False) -> Image.Image:
-    """Les contours (ou les surfaces) en blanc sur noir, dessinés deux fois plus grand pour des bords lisses."""
+def calque(taille: tuple, bornes: tuple, contours: list, epaisseur: float) -> Image.Image:
+    """Les contours en blanc sur noir, dessinés deux fois plus grand pour des bords lisses."""
     l, h = taille[0] * 2, taille[1] * 2
     ouest, sud, est, nord = bornes
     image = Image.new("L", (l, h))
@@ -73,10 +70,7 @@ def calque(taille: tuple, bornes: tuple, contours: list, epaisseur: float, plein
         if x1 < ouest or x0 > est or y1 < sud or y0 > nord:
             continue
         points = list(map(tuple, (a - (ouest, nord)) * (l / (est - ouest), -h / (nord - sud))))
-        if plein:
-            dessin.polygon(points, fill=255)
-        else:
-            dessin.line(points, fill=255, width=round(epaisseur * 2), joint="curve")
+        dessin.line(points, fill=255, width=round(epaisseur * 2), joint="curve")
     return image.resize(taille, Image.LANCZOS)
 
 
@@ -145,13 +139,6 @@ def main() -> None:
         places = np.cumsum([4 * (len(suite) + 1), *map(len, suite)])
         (assets / f"terre_{m}.tuiles").write_bytes(struct.pack(f">{len(places)}i", *places) + b"".join(suite))
         print(m, len(suite), "tuiles,", round(places[-1] / 1e6, 1), "Mo")
-
-    # La France, mise en valeur : rouge = son territoire, vert = son contour.
-    france = [a for c, contours in pays(travail / "pays10m.geojson") if c == "FRA" for a in contours]
-    contour = calque(TAILLE_FRANCE, FRANCE, france, 2.2)
-    lueur = contour.filter(ImageFilter.GaussianBlur(4)).point(lambda v: round(v * 0.7))
-    trait = Image.fromarray(np.maximum(np.asarray(contour), np.asarray(lueur)))
-    Image.merge("RGB", (calque(TAILLE_FRANCE, FRANCE, france, 0, plein=True), trait, Image.new("L", TAILLE_FRANCE))).save(images / "france.webp", quality=90, method=6)
 
     # code -> [longitude, latitude du nom sur une carte, puis ouest, sud, est, nord]
     table = {}

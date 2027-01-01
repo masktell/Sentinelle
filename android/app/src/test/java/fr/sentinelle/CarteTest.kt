@@ -1,11 +1,9 @@
 package fr.sentinelle
 
 import android.graphics.Bitmap
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -13,8 +11,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import fr.sentinelle.donnees.Endroit
 import fr.sentinelle.donnees.FORMAT
 import fr.sentinelle.donnees.Favoris
@@ -22,6 +22,7 @@ import fr.sentinelle.donnees.Fiche
 import fr.sentinelle.donnees.Journal
 import fr.sentinelle.donnees.Kiosque
 import fr.sentinelle.donnees.Lectures
+import fr.sentinelle.donnees.POINT_NEMO
 import fr.sentinelle.donnees.Point
 import fr.sentinelle.donnees.Position
 import fr.sentinelle.donnees.Rubrique
@@ -30,22 +31,28 @@ import fr.sentinelle.donnees.lirePays
 import fr.sentinelle.ui.Apparence
 import fr.sentinelle.ui.Application
 import fr.sentinelle.ui.JournalViewModel
+import fr.sentinelle.ui.ONDE
 import fr.sentinelle.ui.Reglages
+import fr.sentinelle.ui.Modeles
+import fr.sentinelle.ui.Regard
+import fr.sentinelle.ui.Satellite
+import fr.sentinelle.ui.poses
+import fr.sentinelle.ui.soleil
+import fr.sentinelle.ui.Segments
 import fr.sentinelle.ui.TailleTexte
 import fr.sentinelle.ui.ThemeSentinelle
 import fr.sentinelle.ui.Tour
+import fr.sentinelle.ui.Traces
 import fr.sentinelle.ui.Tuiles
-import fr.sentinelle.ui.Vue
 import fr.sentinelle.ui.deprojeter
 import fr.sentinelle.ui.ecart
+import fr.sentinelle.ui.onde
 import fr.sentinelle.ui.projeter
-import fr.sentinelle.ui.reculer
+import fr.sentinelle.ui.reunir
 import fr.sentinelle.ui.tour
-import fr.sentinelle.ui.trajet
 import java.io.File
-import kotlin.math.abs
-import kotlin.math.hypot
 import kotlinx.coroutines.Dispatchers
+import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -87,52 +94,47 @@ class CarteTest {
     }
 
     @Test
-    fun `la France s'ouvre en liste et le monde sur le globe, l'autre vue reste a un bouton`() {
+    fun `le globe s'ouvre en premier, et le filtre ne change que les sujets`() {
         val fiches = exemple.fiches.toMutableList()
-        fiches[exemple.france[0]] = fiches[exemple.france[0]].copy(position = pantin, lieux = listOf("FR"))
+        exemple.france.forEachIndexed { n, i -> fiches[i] = fiches[i].copy(position = if (n == 0) pantin else Position("Lima", -12.0, -77.0), lieux = listOf(if (n == 0) "FR" else "PE")) }
         ouvrir(exemple.copy(fiches = fiches))
         val (premier, second) = exemple.liste(Rubrique.FRANCE)
-        ecran.onNodeWithContentDescription("Carte de France des actualités").assertDoesNotExist()
-        ecran.onNodeWithText(premier.titre).assertIsDisplayed()
-        ecran.onNodeWithText("Voir la carte").performClick()
-        ecran.onNodeWithContentDescription("Carte de France des actualités").assertIsDisplayed()
+        ecran.onNodeWithContentDescription("Globe des actualités").assertIsDisplayed()
         ecran.onNodeWithText("Pantin").assertIsDisplayed()
         ecran.onNodeWithText(second.titre).assertDoesNotExist() // une seule pop-up
-        capturer("21-carte-france")
+        capturer("21-globe-france")
         ecran.onNodeWithText(premier.titre).performClick()
         ecran.onNodeWithText("Pourquoi on en parle").assertExists()
         ecran.onNodeWithContentDescription("Retour").performClick()
         ecran.onNodeWithText("Pantin").assertIsDisplayed()
         ecran.onNode(hasText("Monde") and isSelectable()).performClick()
         ecran.onNodeWithContentDescription("Globe des actualités").assertIsDisplayed()
-        ecran.onNodeWithText("Voir la liste").performClick()
+        ecran.onNodeWithText("Pantin").assertDoesNotExist()
+        ecran.onNodeWithText("Liste").performClick()
         ecran.onNodeWithContentDescription("Globe des actualités").assertDoesNotExist()
         ecran.onNodeWithText(exemple.liste(Rubrique.MONDE)[0].titre).assertIsDisplayed()
-        ecran.onNodeWithText("Voir la carte").assertIsDisplayed()
         ecran.onNode(hasText("France") and isSelectable()).performClick()
-        ecran.onNodeWithContentDescription("Carte de France des actualités").assertIsDisplayed() // chacune garde sa vue
+        ecran.onNodeWithText(premier.titre).assertIsDisplayed() // toujours la liste
+        ecran.onNodeWithText("Planète").performClick()
+        ecran.onNodeWithContentDescription("Globe des actualités").assertIsDisplayed()
     }
 
     @Test
-    fun `deux sujets au meme endroit s'ouvrent l'un apres l'autre`() {
-        val fiches = exemple.fiches.toMutableList()
-        for (i in exemple.france.take(2)) fiches[i] = fiches[i].copy(position = pantin, lieux = listOf("FR"))
-        ouvrir(exemple.copy(fiches = fiches))
-        val (premier, second) = exemple.liste(Rubrique.FRANCE)
-        ecran.onNodeWithText("Voir la carte").performClick()
-        for (attendu in listOf(second, premier)) {
-            ecran.onRoot().performTouchInput { click(Offset(422f, 829f)) } // le point de Pantin, sur cet écran d'essai
-            ecran.mainClock.advanceTimeBy(500)
-            ecran.onNodeWithText(attendu.titre).assertIsDisplayed()
-        }
+    fun `les sujets d'un meme endroit sont dans une seule pop-up`() {
+        ouvrir(exemple.copy(fiches = exemple.fiches.map { it.copy(position = pantin, lieux = listOf("FR")) }))
+        val sujets = exemple.liste(Rubrique.FRANCE)
+        ecran.onNodeWithText("Pantin · ${sujets.size} actualités").assertIsDisplayed()
+        capturer("22-plusieurs-sujets")
+        ecran.onNodeWithText(sujets[0].titre).assertIsDisplayed()
+        ecran.onNodeWithText(sujets.last().titre).performScrollTo().performClick()
+        ecran.onNodeWithText("France · ${sujets.size} sur ${sujets.size}").assertIsDisplayed()
     }
 
     @Test
-    fun `un journal sans aucun lieu s'affiche quand meme`() {
+    fun `un journal sans aucun lieu s'affiche au point Nemo`() {
         ouvrir(exemple.copy(fiches = exemple.fiches.map { it.copy(lieux = emptyList(), position = null) }), sombre = false)
-        ecran.onNodeWithText("Voir la carte").performClick()
-        ecran.onNodeWithText("Sans lieu précis").assertIsDisplayed()
-        capturer("22-carte-sans-lieu")
+        ecran.onNodeWithText("Sans lieu précis (point Nemo) · ${exemple.france.size} actualités").assertIsDisplayed()
+        ecran.onNodeWithContentDescription("Globe des actualités").assertIsDisplayed()
     }
 
     @Test
@@ -140,7 +142,9 @@ class CarteTest {
         fun lieu(rubrique: Rubrique, position: Position?, vararg lieux: String) = endroit(exemple.fiches[0].copy(position = position, lieux = lieux.toList()), rubrique, pays)
         val londres = Position("Londres", 51.5, -0.1)
         assertEquals(Endroit("Pantin", Point(48.9, 2.41)), lieu(Rubrique.FRANCE, pantin, "FR"))
-        assertEquals(Endroit("France", null), lieu(Rubrique.FRANCE, null, "FR"))
+        assertEquals(Endroit("France", Point(48.857, 2.352)), lieu(Rubrique.FRANCE, null, "FR")) // tout le pays : à Paris
+        assertEquals(Endroit("France", Point(48.857, 2.352)), lieu(Rubrique.MONDE, null, "FR"))
+        assertEquals(Endroit("New York", Point(40.7, -74.0)), lieu(Rubrique.FRANCE, Position("New York", 40.7, -74.0))) // le siège de l'ONU, sans pays
         assertEquals(Endroit("États-Unis", pays.getValue("US").centre), lieu(Rubrique.FRANCE, null, "US"))
         assertEquals(Endroit("Saint-Denis", Point(-20.88, 55.45)), lieu(Rubrique.FRANCE, Position("Saint-Denis", -20.88, 55.45), "FR")) // La Réunion
         assertEquals(Endroit("Londres, Royaume-Uni", Point(51.5, -0.1)), lieu(Rubrique.MONDE, londres, "GB", "US"))
@@ -148,7 +152,7 @@ class CarteTest {
         assertEquals(Endroit("Miami, États-Unis", Point(25.8, -80.2)), lieu(Rubrique.MONDE, Position("Miami", 25.8, -80.2), "US"))
         assertEquals(Endroit("Moscou, Russie", Point(55.8, 37.6)), lieu(Rubrique.MONDE, Position("Moscou", 55.8, 37.6), "RU"))
         assertEquals(Endroit("Singapour", Point(1.3, 103.8)), lieu(Rubrique.MONDE, Position("Singapour", 1.3, 103.8), "SG"))
-        assertEquals(Endroit("Sans lieu précis", null), lieu(Rubrique.MONDE, null))
+        for (r in Rubrique.entries) assertEquals(Endroit("Sans lieu précis (point Nemo)", POINT_NEMO), lieu(r, null))
     }
 
     @Test
@@ -160,73 +164,130 @@ class CarteTest {
     }
 
     @Test
-    fun `les sujets defilent chacun a leur tour`() {
-        val tour = Tour(listOf(true, false, true))
-        val tous = { _: Int -> true }
-        assertEquals(0, tour.avancer(0, tous))
-        assertEquals(0, tour.avancer(Tour.DUREE - 1, tous))
-        assertEquals(2, tour.avancer(Tour.DUREE, tous)) // ceux qui ont un point d'abord
-        assertEquals(1, tour.avancer(2 * Tour.DUREE, tous))
-        assertEquals(0, tour.avancer(3 * Tour.DUREE, tous))
-        assertEquals(1, tour.avancer(3 * Tour.DUREE + 1) { false }) // son point a quitté la face visible
-        assertEquals(2, tour.choisir(2, 0))
-        assertEquals(2, tour.avancer(2 * Tour.DUREE - 1, tous))
-        assertEquals(-1, Tour(listOf(true)).avancer(0) { false })
-        assertEquals(-1, Tour(emptyList()).avancer(0, tous))
-    }
-
-    @Test
-    fun `le sujet le plus au centre s'affiche tout de suite`() {
-        val tour = Tour(listOf(true, true, false, true))
+    fun `l'endroit le plus au centre s'affiche tout de suite`() {
+        val tour = Tour(3)
         fun a(instant: Long, vararg distances: Float?) = tour.centrer(instant) { distances[it] }
-        assertEquals(1, a(0, 90f, 40f, null, null))
-        assertEquals(1, a(10, 60f, 65f, null, null)) // presque à égalité : pas de va-et-vient
-        assertEquals(0, a(20, 50f, 75f, null, null)) // sans attendre
-        assertEquals(3, a(30, 50f, 75f, null, 10f))
-        assertEquals(2, a(40, null, null, null, null)) // aucun point en vue
-        assertEquals(1, a(50, null, 200f, null, null))
-        // Au même endroit : à tour de rôle.
-        assertEquals(0, a(100, 20f, 90f, null, 20f))
-        assertEquals(3, a(100 + Tour.DUREE, 20f, 90f, null, 20f))
-        assertEquals(0, a(100 + 2 * Tour.DUREE, 20f, 90f, null, 20f))
+        assertEquals(1, a(0, 90f, 40f, null))
+        assertEquals(1, a(10, 60f, 65f, null)) // presque à égalité : pas de va-et-vient
+        assertEquals(0, a(20, 50f, 75f, null)) // sans attendre
+        assertEquals(2, a(30, 50f, 75f, 10f))
+        assertEquals(-1, a(40, null, null, null)) // aucun point en vue
+        assertEquals(1, a(50, null, 200f, null))
+        // À égalité : à tour de rôle.
+        assertEquals(0, a(100, 20f, 90f, 20f))
+        assertEquals(2, a(100 + Tour.DUREE, 20f, 90f, 20f))
+        assertEquals(0, a(100 + 2 * Tour.DUREE, 20f, 90f, 20f))
         // Touché : il reste, jusqu'au prochain déplacement ou jusqu'à ce qu'il sorte de l'écran.
         tour.choisir(1, 20_000)
-        assertEquals(1, a(20_010, 20f, 90f, null, null))
+        assertTrue(tour.tient(20_010))
+        assertEquals(1, a(20_010, 20f, 90f, null))
         tour.liberer()
-        assertEquals(0, a(20_020, 20f, 90f, null, null))
+        assertEquals(0, a(20_020, 20f, 90f, null))
         tour.choisir(1, 20_030)
-        assertEquals(0, a(20_040, 20f, null, null, null))
-        assertEquals(-1, Tour(emptyList()).centrer(0) { 0f })
+        assertEquals(0, a(20_040, 20f, null, null))
+        // La pop-up touchée reste le temps de lire.
+        tour.tenir(30_000)
+        assertEquals(0, a(30_000 + 2 * Tour.DUREE - 1, 90f, 10f, null))
+        assertEquals(1, a(30_000 + 2 * Tour.DUREE, 90f, 10f, null))
+        assertEquals(-1, Tour(0).centrer(0) { 0f })
     }
 
     @Test
-    fun `les sujets de l'etranger passent apres ceux de France`() {
-        val tour = Tour(listOf(true, false, true, true), groupes = listOf(2, 1, 0, 2)) // Cuba, impôts, Pantin, Finlande
-        assertEquals(listOf(2, 1, 0, 3, 2), (0..4).map { tour.avancer(it * Tour.DUREE) { true } })
+    fun `les points trop proches pour etre distingues sont reunis, et se separent de pres`() {
+        val points = listOf(Point(48.86, 2.35), Point(-12.0, -77.0), Point(45.76, 4.84), Point(48.86, 2.35))
+        assertEquals(listOf(listOf(0, 2, 3), listOf(1)), reunir(points, 6.0))
+        assertEquals(listOf(listOf(0, 3), listOf(1), listOf(2)), reunir(points, 1.0))
     }
 
     @Test
-    fun `la vue recule assez pour montrer un sujet lointain et la France`() {
-        val france = Point(46.4, 2.2)
-        for (lieu in listOf(Point(53.5, 9.9), Point(23.1, -82.4), Point(35.7, 139.7), Point(-41.3, 174.8), Point(-20.9, 55.4))) {
-            val vue = reculer(france, lieu, 11f)
-            assertTrue(vue.zoom in 1f..11f)
-            val vu = projeter(lieu, vue.longitude, vue.latitude)
-            assertTrue("$lieu", vu.z > 0.5f && hypot(vu.x, vu.y) * vue.zoom < 0.95f)
-            val depart = projeter(france, vue.longitude, vue.latitude)
-            if (ecart(france, lieu) < 100) assertTrue("France, $lieu", depart.z > 0.5f && hypot(depart.x, depart.y) * vue.zoom < 0.95f)
+    fun `tous les territoires francais ont leur contour`() {
+        val traces = Traces.lire(lire("traces.json"))
+        for ((nom, lieu) in mapOf(
+            "métropole" to Point(46.5, 2.5), "Corse" to Point(42.1, 9.1), "Guadeloupe" to Point(16.2, -61.5), "Martinique" to Point(14.65, -61.0), "Guyane" to Point(4.0, -53.0),
+            "La Réunion" to Point(-21.1, 55.5), "Mayotte" to Point(-12.8, 45.15), "Saint-Pierre-et-Miquelon" to Point(46.95, -56.3), "Saint-Martin" to Point(18.08, -63.05),
+            "Saint-Barthélemy" to Point(17.9, -62.83), "Wallis" to Point(-13.28, -176.2), "Futuna" to Point(-14.28, -178.13), "Tahiti" to Point(-17.65, -149.45), "Marquises" to Point(-9.8, -139.0),
+            "Nouvelle-Calédonie" to Point(-21.3, 165.5), "Kerguelen" to Point(-49.3, 69.5), "Crozet" to Point(-46.4, 51.8), "Saint-Paul" to Point(-38.72, 77.53), "Europa" to Point(-22.35, 40.36),
+            "Juan de Nova" to Point(-17.06, 42.73), "Tromelin" to Point(-15.89, 54.52), "Glorieuses" to Point(-11.56, 47.3), "Clipperton" to Point(10.3, -109.22), "terre Adélie" to Point(-66.8, 139.5),
+        )) assertTrue(nom, traces.france.any { terre ->
+            terre.contours.any { c -> c.chunked(2).any { (longitude, latitude) -> ecart(lieu, Point(latitude.toDouble(), longitude.toDouble())) < if (nom == "métropole") 5.5 else 1.5 } }
+        })
+        val segments = Segments.cables(traces.cables)
+        assertEquals(traces.cables.sumOf { it.size / 2 - 1 }, segments.nombre)
+        assertTrue(segments.valeurs.all { it.isFinite() })
+        assertTrue(Segments.contours(traces.france).valeurs.all { it.isFinite() })
+        assertEquals(listOf(ONDE, ONDE, ONDE / 2, ONDE / 8), listOf(1f, 1.9f, 2f, 9f).map(::onde))
+    }
+
+    @Test
+    fun `les satellites suivent leur orbite`() {
+        for (s in Satellite.entries) {
+            val latitudes = (0..6000).map { s.survole(it.toFloat()).latitude }
+            val plusHaut = minOf(s.inclinaison, 180 - s.inclinaison)
+            assertEquals(s.name, plusHaut, latitudes.max(), 0.5)
+            assertEquals(s.name, -plusHaut, latitudes.min(), 0.5)
+            assertTrue(s.name, ecart(s.survole(10f), s.survole(10.1f)) <= 1.0) // sans saut
+        }
+        assertEquals(0.0, ecart(Satellite.SYRACUSE.survole(0f), Satellite.SYRACUSE.survole(500f)), 0.01) // géostationnaire
+        assertTrue(Satellite.entries.all { it == Satellite.ISS || it.taille < Satellite.ISS.taille })
+    }
+
+    @Test
+    fun `les modeles des satellites sont complets`() {
+        val modeles = Modeles(ApplicationProvider.getApplicationContext<android.content.Context>().assets.open("satellites.bin").use { it.readBytes() })
+        assertEquals(Satellite.entries.size, modeles.places.size)
+        for ((s, place) in Satellite.entries.zip(modeles.places)) {
+            assertEquals(s.name, 0, place.second % 3)
+            assertTrue("${s.name} : ${place.second / 3} triangles", place.second / 3 in 900..40_000)
         }
     }
 
     @Test
-    fun `le trajet part et arrive au bon endroit, par le plus court chemin`() {
-        val (depart, but) = Vue(170f, 10f, 8f) to Vue(-170f, 10f, 1f)
-        fun proche(a: Vue, b: Vue) { assertEquals(a.longitude, b.longitude, 0.05f); assertEquals(a.latitude, b.latitude, 0.05f); assertEquals(a.zoom, b.zoom, 0.01f) }
-        proche(depart, trajet(depart, but, 0f))
-        proche(but, trajet(depart, but, 1f))
-        assertEquals(180f, abs(trajet(depart, but, 0.65f).longitude), 0.5f) // à mi-chemin, par le Pacifique
-        assertEquals(8f, trajet(but, depart, 1f).zoom, 0.01f)
-        proche(Vue(2f, 46f, 3f), trajet(Vue(2f, 46f, 3f), Vue(2f, 46f, 3f), 0.4f))
+    fun `les satellites gardent leur forme et s'effacent sous la pop-up`() {
+        val regard = Regard(12f, 30f)
+        for (temps in 0..400 step 7) {
+            regard.temps = temps.toFloat()
+            for (pose in poses(regard, 497f, 1080f, 1645f, 2.8f)) {
+                val axes = pose.axes.toList().chunked(3)
+                for (i in 0..2) for (j in 0..2) assertEquals(if (i == j) 1f else 0f, axes[i].zip(axes[j]).map { (a, b) -> a * b }.sum(), 0.01f)
+                assertEquals(1f, pose.force, 0.001f)
+                // Jamais dans la Terre, même par le bout d'une aile.
+                assertTrue(pose.satellite.name, sqrt(pose.x * pose.x + pose.y * pose.y + pose.z * pose.z) * 497 >= 497 + pose.rayon - 0.5f)
+            }
+        }
+        val pose = poses(regard, 497f, 1080f, 1645f, 2.8f).first()
+        val ou = Offset(540 + pose.x * 497, 822.5f - pose.y * 497)
+        regard.bulle = Rect(ou, 50f)
+        assertTrue(poses(regard, 497f, 1080f, 1645f, 2.8f).first().force < 0.2f)
+        regard.zoom = 3f
+        assertTrue(poses(regard, 497f, 1080f, 1645f, 2.8f).isEmpty())
+    }
+
+    @Test
+    fun `le soleil suit l'heure et la saison`() {
+        fun a(instant: String) = soleil(java.time.Instant.parse(instant).toEpochMilli())
+        assertEquals(0.0, a("2026-03-20T14:46:00Z").latitude, 0.05) // équinoxe de printemps
+        assertEquals(23.44, a("2026-06-21T08:24:00Z").latitude, 0.02) // solstice d'été
+        assertEquals(-23.44, a("2026-12-21T20:50:00Z").latitude, 0.02) // solstice d'hiver
+        // Midi solaire à Greenwich : 12 h 03 le 1er janvier, 11 h 44 le 3 novembre.
+        assertEquals(0.0, a("2027-01-01T12:03:30Z").longitude, 0.3)
+        assertEquals(0.0, a("2026-11-03T11:43:35Z").longitude, 0.3)
+        assertEquals(-90.0, a("2027-01-01T18:03:40Z").longitude, 0.3) // six heures plus tard, le Soleil est à l'ouest
+        fun hauteur(p: Point, instant: String) = 90 - ecart(p, a(instant))
+        // À Paris, le 1er janvier 2027, le Soleil se lève à 8 h 44 et se couche à 17 h 04.
+        assertEquals(-0.8, hauteur(Point(48.853, 2.349), "2027-01-01T07:44:00Z"), 0.3)
+        assertEquals(-0.8, hauteur(Point(48.853, 2.349), "2027-01-01T16:04:00Z"), 0.3)
+        assertTrue(hauteur(Point(78.2, 15.6), "2027-01-01T11:00:00Z") < -6) // nuit polaire au Spitzberg
+        assertTrue(hauteur(Point(-66.7, 140.0), "2026-12-21T14:30:00Z") > -1) // soleil de minuit en terre Adélie
+    }
+
+    @Test
+    fun `seules les tuiles utiles au jour et a la nuit sont lues`() {
+        val midi = Point(-23.0, 0.0)
+        val (jour, nuit, soir) = listOf(Point(10.0, 5.0), Point(10.0, 175.0), Point(0.0, 90.0)).map { Tuiles.sous(it, 2) }
+        assertEquals(listOf(jour), Tuiles.eclairees(jour, midi))
+        assertEquals(listOf(nuit + Tuiles.NOMBRE), Tuiles.eclairees(nuit, midi))
+        assertEquals(listOf(soir, soir + Tuiles.NOMBRE), Tuiles.eclairees(soir, midi))
+        assertTrue((0 until Tuiles.NOMBRE).all { Tuiles.eclairees(it, midi).isNotEmpty() })
     }
 
     @Test

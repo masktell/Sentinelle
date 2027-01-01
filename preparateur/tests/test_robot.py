@@ -319,7 +319,7 @@ class FaussePresse:
     def illustrations(self, theme):
         return [self._libre] if theme == "stadium" else []
 
-    def lire(self, recherches, maintenant, connus=()):
+    def lire(self, recherches, maintenant, connus=(), pays=""):
         return [] if recherches[0][0] in self.sans else [Article("https://a.fr", "T", "a.fr", "texte")]
 
 
@@ -568,6 +568,28 @@ def test_les_articles_connus_sont_lus_avant_toute_recherche():
     assert (article.site, article.titre) == ("a.fr", "T")
 
 
+def test_la_presse_du_pays_passe_avant_les_autres():
+    lien = lambda site: Lien(f"https://{site}/1", "T", site)
+    web = FauxWeb(
+        {("motín", "es"): flux("https://ailleurs.fr/1", "https://eltelegrafo.com.uy/1")},
+        {f"https://{s}/1": texte_long(s) for s in ("lemonde.fr", "elpais.com.uy", "ailleurs.fr", "eltelegrafo.com.uy")},
+    )
+    lus = Presse(web).lire([("motín", "es", "UY"), ("mutinerie", "fr")], MAINTENANT, [lien("lemonde.fr"), lien("elpais.com.uy")], "UY")
+    assert [a.url.split("/")[2] for a in lus] == ["elpais.com.uy", "eltelegrafo.com.uy", "lemonde.fr", "ailleurs.fr"]
+
+
+def test_un_journal_est_reconnu_a_sa_liste_ou_a_son_adresse():
+    assert articles.du_pays("https://www.khaama.com/a", "AF") and not articles.du_pays("https://www.khaama.com/a", "FR")
+    assert articles.du_pays("https://petit-journal.co.uk/a", "GB") and not articles.du_pays("https://petit-journal.co.uk/a", "UA")
+
+
+def test_un_fait_du_monde_cherche_d_abord_la_presse_et_les_mots_du_pays():
+    titres = (Titre("émeute", "lemonde.fr", "https://lemonde.fr/1", "FR"), Titre("riot", "bbc.com", "https://bbc.com/1", "GB"), Titre("motín", "elpais.com.uy", "https://elpais.com.uy/1", "UY"))
+    [e] = tri.trier_monde(FausseIa(tri=[trie([1], "mutinerie", "UY", mots_tapes=["motín"])]), [monde.Fait("UY", 0.5, 1, 9, titres)], JOUR)
+    assert [l.site for l in e.liens] == ["elpais.com.uy", "lemonde.fr", "bbc.com"]
+    assert e.requetes[0] == ("x", "en", "UY") and e.mots == ["motín"]
+
+
 def test_le_gras_ne_sort_pas_de_l_article():
     ecrite = fiche("La **crue**", en_bref="Le **fleuve** monte.", article=["**a**", "b", "c"])
     lue = redaction.ecrire(
@@ -767,7 +789,7 @@ def test_la_fiche_porte_sa_position():
 
 
 def test_fichiers_pour_l_application():
-    evenements = [Evenement("commun", journaux=5), Evenement("français", journaux=8, mots=["x"]), Evenement("crue", pays="UY", monde=True, score=0.5, pays_echo=7)]
+    evenements = [Evenement("commun", journaux=5), Evenement("français", journaux=8, mots=["x"]), Evenement("crue", pays="UY", monde=True, score=0.5, pays_echo=7, mots=["inundación"])]
     e = edition.preparer(FausseIa(), FaussePresse(), [Evenement(**vars(x) | {"requetes": [(x.nom, "fr")]}) for x in evenements], JOUR, MAINTENANT)
     nom, contenu = edition.fichier_jour(e, JOUR, 150, MAINTENANT)
     lu = json.loads(contenu)
@@ -776,6 +798,8 @@ def test_fichiers_pour_l_application():
     assert (francais_["titre"], francais_["journaux"], francais_["courbe_france"]) == ("français", 8, {"pays": "FR", "mots": ["x"]})
     assert (commun["titre"], commun["courbe_france"]) == ("commun", None)
     assert [(lu["fiches"][i]["titre"], lu["fiches"][i]["pays_echo"]) for i in lu["monde"]] == [("crue", 7)]
+    [crue] = (lu["fiches"][i] for i in lu["monde"])
+    assert (crue["courbe_france"], crue["courbe_monde"], commun["courbe_monde"]) == (None, {"pays": "UY", "mots": ["inundación"]}, None)
     nom, contenu = edition.fichier_index({"2026-12-22": "a", "2026-12-23": "b"}, MAINTENANT)
     assert nom == "index-20261224T020000Z.json"
     assert [j["jour"] for j in json.loads(contenu)["jours"]] == ["2026-12-23", "2026-12-22"]

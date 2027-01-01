@@ -22,6 +22,8 @@ from itertools import chain, islice
 from threading import Lock
 from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
 
+from .presse_mondiale import pays_du_journal
+
 AGENT = "Mozilla/5.0 (compatible; SentinellePreparateur/1.0)"
 ARTICLES_MAX = 5
 LIENS_MAX = 40  # liens essayés au plus pour un sujet
@@ -110,6 +112,13 @@ def _hote(url: str) -> str:
     return hote if parties.scheme in ("http", "https") and re.search(r"\.[a-z]{2,}$", hote) else ""
 
 
+def du_pays(url: str, pays: str) -> bool:
+    """Vrai si ce site est un journal de ce pays : il est dans `journaux.json`, sinon son adresse finit par le code du pays."""
+    hote = _hote(url).removeprefix("www.")
+    connu = pays_du_journal(hote)
+    return connu == pays if connu else hote.endswith("." + {"GB": "uk"}.get(pays, pays.lower()))
+
+
 class Presse:
     """Recherche et lecture. `lire` donne le contenu d'une adresse ; `OSError` en cas d'échec."""
 
@@ -138,10 +147,20 @@ class Presse:
                 liens.append(Lien(url, html.unescape(item.findtext("title") or "").strip(), site.strip()))
         return liens
 
-    def lire(self, recherches: Iterable[tuple[str, ...]], maintenant: datetime, connus: Iterable[Lien] = ()) -> list[Article]:
-        """Articles lisibles, de sites différents, les articles connus d'abord. Une recherche : (mots, langue) ou (mots, langue, pays). On continue de recherche en recherche tant qu'il en manque."""
+    def lire(self, recherches: Iterable[tuple[str, ...]], maintenant: datetime, connus: Iterable[Lien] = (), pays: str = "") -> list[Article]:
+        """Articles lisibles, de sites différents, les articles connus d'abord. Une recherche : (mots, langue) ou (mots, langue, pays). On continue de recherche en recherche tant qu'il en manque.
+
+        `pays` : la presse de ce pays passe avant toutes les autres, qui ne font que compléter.
+        """
         articles: list[Article] = []
-        for lien in chain(connus, self._liens(recherches, maintenant)):
+        liens = chain(connus, self._liens(recherches, maintenant))
+        if pays:
+            connus, recherches = list(connus), list(recherches)
+            liens = chain(
+                connus, self._liens([r for r in recherches if r[2:] == (pays,)], maintenant), [None],
+                self._liens([r for r in recherches if r[2:] != (pays,)], maintenant),
+            )
+        for lien in _ceux_du_pays_d_abord(liens, pays) if pays else liens:
             article = self._article(lien)
             if article is not None and all(a.site != article.site and a.texte[:300] != article.texte[:300] for a in articles):
                 articles.append(article)
@@ -227,6 +246,21 @@ class Presse:
             with self._verrou:
                 self._regles[hote] = regles
         return regles.can_fetch(AGENT, url)
+
+
+def _ceux_du_pays_d_abord(liens: Iterable[Lien | None], pays: str) -> Iterator[Lien]:
+    """Jusqu'à la marque `None`, les journaux du pays passent, les autres attendent ; ensuite, ceux qui attendaient, puis le reste."""
+    attente, vus, trie = [], set(), True
+    for lien in liens:
+        if lien is None:
+            trie = False
+            yield from attente
+        elif lien.url not in vus:
+            vus.add(lien.url)
+            if trie and not du_pays(lien.url, pays):
+                attente.append(lien)
+            else:
+                yield lien
 
 
 MARCHES = {

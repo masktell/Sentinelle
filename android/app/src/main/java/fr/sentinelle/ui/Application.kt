@@ -46,7 +46,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,8 +95,6 @@ import kotlin.math.abs
 private val FORME = RoundedCornerShape(16.dp)
 private val FORME_VIGNETTE = RoundedCornerShape(12.dp)
 private val MARGE = 20.dp
-/** Une grande photo ouvre la liste, puis revient tous les quatre sujets. */
-private const val RYTHME = 4
 private val HAUSSE = Color(0xFF1B8743)
 private val BAISSE = Color(0xFFC93434)
 private val STABLE = Color(0xFF55555E)
@@ -109,10 +106,8 @@ private val CADRAGE = BiasAlignment(0f, -0.4f)
 fun Application(modele: JournalViewModel, nouvelleVersion: String? = null, carteDefaut: Boolean = true) {
     val etat by modele.etat.collectAsStateWithLifecycle()
     var rubrique by rememberSaveable { mutableStateOf(Rubrique.FRANCE) }
-    /** La carte ou la liste : « France » s'ouvre en liste, « Monde » sur le globe ; chacune garde le choix du lecteur. */
-    var carteFrance by rememberSaveable { mutableStateOf(false) }
-    var carteMonde by rememberSaveable { mutableStateOf(carteDefaut) }
-    val carte = if (rubrique == Rubrique.FRANCE) carteFrance else carteMonde
+    /** Le globe ou la liste ; `rubrique` filtre l'un comme l'autre. */
+    var carte by rememberSaveable { mutableStateOf(carteDefaut) }
     var rang by rememberSaveable { mutableIntStateOf(-1) }
     var reglages by rememberSaveable { mutableStateOf(false) }
     var calendrier by rememberSaveable { mutableStateOf(false) }
@@ -143,14 +138,17 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null, carte
                     // Une fiche neuve à chaque article : elle s'ouvre en haut, vidéo arrêtée.
                     key(article.cle) {
                         val fiches = if (ouvert == null) journal?.liste(rubrique).orEmpty() else emptyList()
+                        // « Article suivant » suit l'ordre de l'écran d'où l'on vient.
+                        val ordre = if (carte) fiches.indices.toList() else parCategorie(fiches).flatten()
+                        val lecture = ordre.indexOf(rang)
                         EcranFiche(
                             article.fiche, article.rubrique, LocalDate.parse(article.jour),
-                            place = if (fiches.isEmpty()) "${dateAnnee(article.jour)} · ${article.rubrique.nom}" else "${rubrique.nom} · ${rang + 1} sur ${fiches.size}",
+                            place = if (fiches.isEmpty()) "${dateAnnee(article.jour)} · ${article.rubrique.nom}" else "${rubrique.nom} · ${lecture + 1} sur ${fiches.size}",
                             marque = journal?.takeIf { fiches.isNotEmpty() }?.let { marque(it, rubrique, rang) },
                             favori = etat.favoris.any(article::estLeMeme), onFavori = { modele.basculerFavori(article) },
                             suite = {
-                                val suivant = fiches.getOrNull(rang + 1)
-                                if (suivant != null) ArticleSuivant(suivant, rubrique) { rang += 1; repere = rang }
+                                val suivant = ordre.getOrNull(lecture + 1)
+                                if (suivant != null) ArticleSuivant(fiches[suivant], rubrique) { rang = suivant; repere = rang }
                                 else if (fiches.isNotEmpty()) FinDeListe(rubrique) { fermer(); rubrique = rubrique.autre() }
                             },
                             onRetour = fermer,
@@ -164,7 +162,7 @@ fun Application(modele: JournalViewModel, nouvelleVersion: String? = null, carte
                 }
                 else -> EcranListe(
                     etat, journal, rubrique, carte, favoris, nouvelleVersion, listes, repere, onRepere = { repere = -1 },
-                    onCarte = { if (rubrique == Rubrique.FRANCE) carteFrance = it else carteMonde = it }, onRubrique = { rubrique = it; favoris = false }, onFavoris = { favoris = true }, onRecherche = { recherche = true }, onArticle = { ouvert = it },
+                    onCarte = { carte = it; favoris = false }, onRubrique = { rubrique = it }, onFavoris = { favoris = true }, onRecherche = { recherche = true }, onArticle = { ouvert = it },
                     onAvant = etat.jours.getOrNull(place + 1)?.let { { modele.choisir(it) } },
                     onApres = etat.jours.getOrNull(place - 1)?.let { { modele.choisir(it) } },
                     onCalendrier = { calendrier = true },
@@ -202,23 +200,27 @@ fun EcranListe(
     }
     val fiches = journal?.liste(rubrique).orEmpty()
     if (!favoris && journal != null) Row(Modifier.fillMaxWidth().padding(start = MARGE, end = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        val lus = fiches.count { Article(journal.jour, rubrique, it).cle in etat.lus }
-        Text(
-            when {
-                fiches.isEmpty() -> ""
-                lus == fiches.size -> "Tout est lu"
-                else -> (if (fiches.size == 1) "1 article" else "${fiches.size} articles") + if (lus == 0) "" else " · $lus lu" + if (lus > 1) "s" else ""
-            },
-            Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (fiches.isNotEmpty()) TextButton({ onCarte(!carte) }, Modifier.heightIn(min = 48.dp)) {
-            Icon(if (carte) Icones.Liste else Icones.Carte, null, Modifier.size(20.dp))
-            Text(if (carte) "Voir la liste" else "Voir la carte", Modifier.padding(start = 6.dp), fontSize = 14.sp)
+        SingleChoiceSegmentedButtonRow(Modifier.weight(1f).padding(end = 8.dp)) {
+            Rubrique.entries.forEachIndexed { i, r ->
+                SegmentedButton(r == rubrique, { onRubrique(r) }, SegmentedButtonDefaults.itemShape(i, Rubrique.entries.size), Modifier.heightIn(min = 48.dp), icon = {}) {
+                    Text(r.nom, maxLines = 1)
+                }
+            }
         }
         if (onAvant != null || onApres != null) {
             BoutonIcone(Icones.Precedent, "Jour précédent", onAvant)
             BoutonIcone(Icones.Suivant, "Jour suivant", onApres)
         }
+    }
+    if (!favoris && !carte && journal != null && fiches.isNotEmpty()) {
+        val lus = fiches.count { Article(journal.jour, rubrique, it).cle in etat.lus }
+        Text(
+            when {
+                lus == fiches.size -> "Tout est lu"
+                else -> (if (fiches.size == 1) "1 article" else "${fiches.size} articles") + if (lus == 0) "" else " · $lus lu" + if (lus > 1) "s" else ""
+            },
+            Modifier.padding(start = MARGE, end = MARGE, top = 4.dp, bottom = 4.dp), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     if (nouvelleVersion != null) BandeauVersion(nouvelleVersion)
     val message = etat.message ?: if (etat.exemple) "Journal d’exemple. Ajoutez le lien de votre dossier pCloud dans les réglages." else null
@@ -243,18 +245,27 @@ fun EcranListe(
             "Aucun sujet ce jour-là.", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         // Une position par jour et par rubrique : on retrouve sa place en revenant d'une fiche.
-        if (fiches.isNotEmpty() && carte) listes.SaveableStateProvider("${journal?.jour} $rubrique carte") {
-            Carte(fiches, rubrique, onFiche)
+        if (fiches.isNotEmpty() && carte) listes.SaveableStateProvider("globe") {
+            Carte(fiches, rubrique, "${journal?.jour} $rubrique", onFiche)
         } else if (fiches.isNotEmpty()) listes.SaveableStateProvider("${journal?.jour} $rubrique") {
             val position = rememberLazyListState()
-            LaunchedEffect(Unit) { if (repere >= 0) { position.scrollToItem(repere); onRepere() } }
+            val categories = remember(fiches) { parCategorie(fiches) }
+            LaunchedEffect(Unit) {
+                // Chaque catégorie a son titre, qui compte pour une ligne.
+                if (repere >= 0) { position.scrollToItem(categories.flatMap { listOf(-1) + it }.indexOf(repere).coerceAtLeast(0)); onRepere() }
+            }
             LazyColumn(Modifier.fillMaxSize(), position, contentPadding = PaddingValues(bottom = 32.dp)) {
-                itemsIndexed(fiches) { i, fiche ->
-                    val grande = i % RYTHME == 0
-                    val marque = journal?.let { marque(it, rubrique, i) }
-                    val lu = journal != null && Article(journal.jour, rubrique, fiche).cle in etat.lus
-                    if (grande) GrandeCarte(fiche, rubrique, marque, lu) { onFiche(i) } else Ligne(fiche, rubrique, marque, lu) { onFiche(i) }
-                    if (!grande && (i + 1) % RYTHME != 0 && i < fiches.lastIndex) HorizontalDivider(Modifier.padding(horizontal = MARGE))
+                for ((n, rangs) in categories.withIndex()) {
+                    item { TitreCategorie(genre(fiches[rangs[0]].categorie)) }
+                    itemsIndexed(rangs) { k, i ->
+                        val fiche = fiches[i]
+                        // Une grande photo en tête du journal et des catégories qui ont plusieurs sujets.
+                        val grande = k == 0 && (n == 0 || rangs.size > 1)
+                        val marque = journal?.let { marque(it, rubrique, i) }
+                        val lu = journal != null && Article(journal.jour, rubrique, fiche).cle in etat.lus
+                        if (grande) GrandeCarte(fiche, rubrique, marque, lu) { onFiche(i) } else Ligne(fiche, rubrique, marque, lu, avecGenre = false) { onFiche(i) }
+                        if (!grande && k < rangs.lastIndex) HorizontalDivider(Modifier.padding(horizontal = MARGE))
+                    }
                 }
                 item { FinDeListe(rubrique) { onRubrique(rubrique.autre()) } }
             }
@@ -263,8 +274,8 @@ fun EcranListe(
     HorizontalDivider()
     // Les marges de l'écran sont déjà posées par `Application`.
     NavigationBar(containerColor = MaterialTheme.colorScheme.background, windowInsets = WindowInsets(0)) {
-        Destination("France", Icones.Drapeau, !favoris && rubrique == Rubrique.FRANCE) { onRubrique(Rubrique.FRANCE) }
-        Destination("Monde", Icones.Globe, !favoris && rubrique == Rubrique.MONDE) { onRubrique(Rubrique.MONDE) }
+        Destination("Planète", Icones.Globe, !favoris && carte) { onCarte(true) }
+        Destination("Liste", Icones.Liste, !favoris && !carte) { onCarte(false) }
         Destination("Favoris", if (favoris) Icones.EtoilePleine else Icones.EtoileVide, favoris, onFavoris)
     }
 }
@@ -283,6 +294,15 @@ private fun FinDeListe(rubrique: Rubrique, onAutre: () -> Unit) = Column(
     Text("C’est tout pour « ${rubrique.nom} » ce jour-là.", fontSize = 15.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
     FilledTonalButton(onAutre, Modifier.heightIn(min = 48.dp)) { Text("Voir « ${rubrique.autre().nom} »") }
 }
+
+/** Les rangs des sujets, réunis par catégorie : d'abord celle du sujet le plus repris, et dans chacune, du plus repris au moins repris. */
+internal fun parCategorie(fiches: List<Fiche>): List<List<Int>> = fiches.indices.groupBy { genre(fiches[it].categorie) }.values.toList()
+
+@Composable
+private fun TitreCategorie(genre: Genre) = Text(
+    genre.nom, Modifier.padding(start = MARGE, end = MARGE, top = 24.dp, bottom = 4.dp).semantics { heading() },
+    fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = genre.couleur,
+)
 
 @Composable
 private fun ArticleSuivant(fiche: Fiche, rubrique: Rubrique, onClic: () -> Unit) = Column(Modifier.padding(top = 28.dp)) {
@@ -307,23 +327,23 @@ private fun GrandeCarte(fiche: Fiche, rubrique: Rubrique, marque: Marque?, lu: B
         Photo(fiche, Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(FORME), 52.dp)
         if (marque != null) Pastille(marque, Modifier.align(Alignment.BottomEnd).padding(12.dp), 17)
     }
-    Repere(fiche, rubrique, lu)
+    Repere(fiche, rubrique, lu, avecGenre = false)
     Text(fiche.titre, fontSize = 25.sp, lineHeight = 31.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.Bold, color = couleurTitre(lu))
 }
 
 /** Un article hors de son journal : sa date et sa liste remplacent la pastille. */
 @Composable
 internal fun LigneDatee(article: Article, lu: Boolean, onClic: () -> Unit) =
-    Ligne(article.fiche, article.rubrique, null, lu, "${dateAnnee(article.jour)} · ${article.rubrique.nom}", onClic)
+    Ligne(article.fiche, article.rubrique, null, lu, "${dateAnnee(article.jour)} · ${article.rubrique.nom}", onClic = onClic)
 
 @Composable
-private fun Ligne(fiche: Fiche, rubrique: Rubrique, marque: Marque?, lu: Boolean, date: String? = null, onClic: () -> Unit) = Row(
+private fun Ligne(fiche: Fiche, rubrique: Rubrique, marque: Marque?, lu: Boolean, date: String? = null, avecGenre: Boolean = true, onClic: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(onClick = onClic).semantics(mergeDescendants = true) {}.padding(MARGE, 16.dp),
     horizontalArrangement = Arrangement.spacedBy(16.dp),
 ) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (date != null) Text(date, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Repere(fiche, rubrique, lu)
+        Repere(fiche, rubrique, lu, avecGenre)
         Text(fiche.titre, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = couleurTitre(lu))
     }
     Box {
@@ -356,7 +376,7 @@ private fun Pastille(marque: Marque, modifier: Modifier, taille: Int) = Text(
 
 /** Genre et nombre de journaux en France ; pour le monde, où l'événement se passe, puis en dessous le nombre de pays qui en parlent. */
 @Composable
-private fun Repere(fiche: Fiche, rubrique: Rubrique, lu: Boolean = false) {
+private fun Repere(fiche: Fiche, rubrique: Rubrique, lu: Boolean = false, avecGenre: Boolean = true) {
     val genre = genre(fiche.categorie)
     val monde = rubrique == Rubrique.MONDE
     val precision = if (monde) fiche.lieux.joinToString(", ", transform = ::nomPays) else fiche.chiffres(rubrique)
@@ -366,7 +386,7 @@ private fun Repere(fiche: Fiche, rubrique: Rubrique, lu: Boolean = false) {
                 Icon(Icones.Lu, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Lu", Modifier.padding(start = 2.dp), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(genre.nom, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = genre.couleur)
+            if (avecGenre) Text(genre.nom, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = genre.couleur)
             if (precision.isNotEmpty()) Text(precision, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val ampleur = if (monde) fiche.ampleur() else ""
@@ -437,8 +457,10 @@ fun EcranFiche(
                 TexteFiche(paragraphe)
                 if (i == 0 && fiche.video != null) CarteVideo(fiche.video)
             }
-            fiche.courbe(rubrique)?.let { CarteGraphique(it, jour, Modifier.fillMaxWidth().panneau()) }
-            Sources(fiche)
+            Column {
+                CarteGraphique(remember(fiche, rubrique) { fiche.courbes(rubrique) }, jour, Modifier.padding(bottom = 20.dp).fillMaxWidth().panneau())
+                Sources(fiche)
+            }
             if (fiche.recherches.isNotEmpty()) Volet("Recherches et pays") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(fiche.recherches.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
@@ -538,6 +560,7 @@ fun EcranReglages(
             Text("Comment les sujets sont choisis", Modifier.padding(top = 12.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Volet("Le tri « France »") { Explication(TRI_FRANCE) }
             Volet("Le tri « Monde »") { Explication(TRI_MONDE) }
+            Volet("Les plateformes utilisées") { Explication(PLATEFORMES) }
             Credits()
         }
     }
@@ -559,28 +582,40 @@ private fun <T> Choix(titre: String, valeurs: List<T>, choisie: T, nom: (T) -> S
 /** (titre, texte) de chaque étape du tri fait par le robot (preparateur/sentinelle : presse_france.py, monde.py, tri.py). */
 private val TRI_FRANCE = listOf(
     "En bref" to "Les 10 sujets dont parlent le plus de journaux français.",
-    "1. Réunir les titres" to "Chaque nuit, le robot relève les titres parus la veille dans la presse française : plusieurs milliers.",
-    "2. Regrouper" to "Les titres qui racontent le même fait forment un seul sujet.",
+    "1. Réunir les titres" to "Chaque nuit, le robot relève les titres parus la veille dans la presse française : plusieurs milliers. Ils viennent de trois plateformes :\n" +
+        "• Media Cloud, une base ouverte qui archive la presse, pour les journaux nationaux ;\n" +
+        "• les flux RSS que les journaux publient eux-mêmes ;\n" +
+        "• GDELT, qui relève la presse du monde tous les quarts d’heure.",
+    "2. Regrouper" to "Les titres qui racontent le même fait forment un seul sujet. Le calcul est fait par le robot, avec un modèle de langue libre, MiniLM.",
     "3. Compter les journaux" to "Un journal compte une fois, même s’il publie dix articles. Les journaux d’un même groupe de presse partagent leurs articles : ils comptent pour un seul.",
-    "4. Écarter" to "Une intelligence artificielle réunit les doublons restants et retire ce qui n’est pas une actualité : horoscope, recette, programme télé, bilan de l’année, anecdote sans portée.",
+    "4. Écarter" to "Une intelligence artificielle, Claude, réunit les doublons restants et retire ce qui n’est pas une actualité : horoscope, recette, programme télé, bilan de l’année, anecdote sans portée.",
     "5. Classer" to "Le sujet repris par le plus de journaux est premier, et ainsi de suite jusqu’à 10. Un sujet sans article lisible est remplacé par le suivant.",
     "Ce que ce tri ne dit pas" to "Il mesure ce dont la presse parle le plus, pas ce qui est le plus important. Le regroupement est automatique : le nombre de journaux est une estimation.",
 )
 private val TRI_MONDE = listOf(
     "En bref" to "Les 10 événements les plus marquants, un seul par pays. Un petit pays a sa chance face à un grand.",
-    "1. Réunir les titres" to "Le robot relève les titres de la presse du monde entier. Il garde au plus 30 journaux par pays, pour que les grands pays ne prennent pas toute la place.",
-    "2. Regrouper" to "Les titres qui racontent le même fait sont réunis, même écrits dans des langues différentes.",
+    "1. Réunir les titres" to "Le robot relève les titres de la presse du monde entier sur une seule plateforme, GDELT, qui la parcourt tous les quarts d’heure. Il garde au plus 30 journaux par pays, pour que les grands pays ne prennent pas toute la place.",
+    "2. Regrouper" to "Les titres qui racontent le même fait sont réunis, même écrits dans des langues différentes. Le calcul est fait par le robot, avec un modèle de langue libre, MiniLM.",
     "3. Noter sur 100" to "Chaque événement reçoit trois notes, additionnées :\n" +
         "• Chez lui, 30 points : la part des journaux du pays qui en parlent.\n" +
         "• À l’étranger, 30 points : le nombre d’autres pays qui en parlent. Chaque pays a une seule voix, qu’il ait 2 journaux ou 30.\n" +
-        "• Le bond, 40 points : parle-t-on de ce pays bien plus que d’habitude ?",
+        "• Le bond, 40 points : parle-t-on de ce pays bien plus que d’habitude ? L’habitude est mesurée sur les 28 derniers jours connus.\n" +
+        "Les trois notes sont calculées avec les titres de GDELT, et rien d’autre.",
     "Un exemple inventé" to "26 pays parlent d’un événement.\n" +
         "• Dans un petit pays, dont on parle d’habitude dans 3 autres pays : 15 + 19 + 40 = 74 points.\n" +
         "• Dans un grand pays, dont on parle d’habitude dans 50 autres pays : 14 + 19 + 0 = 33 points.\n" +
         "Le petit pays passe devant : pour lui, c’est exceptionnel.",
-    "4. Écarter" to "Une intelligence artificielle note l’importance de 1 à 5. Il faut au moins 3 : les anecdotes et la politique ordinaire sont retirées.",
+    "4. Écarter" to "Une intelligence artificielle, Claude, note l’importance de 1 à 5. Il faut au moins 3 : les anecdotes et la politique ordinaire sont retirées.",
     "5. Classer" to "Les meilleures notes d’abord, un sujet par pays, jusqu’à 10. La France peut y figurer, mais un sujet déjà dans la liste France n’est pas répété.",
     "Ce que ce tri ne dit pas" to "Certains pays ont très peu de journaux en ligne : un événement peut passer inaperçu. L’importance est jugée par une intelligence artificielle, qui peut se tromper.",
+)
+
+/** Les services où le robot et l'application prennent des données, après le choix des sujets compris. */
+private val PLATEFORMES = listOf(
+    "Pour choisir et classer les sujets" to "• France : Media Cloud, les flux RSS des journaux et GDELT.\n• Monde : GDELT.\n• Regroupement des titres : MiniLM. Doublons et anecdotes : Claude, d’Anthropic.",
+    "Pour lire les articles" to "Bing Actualités, quand les liens déjà trouvés ne suffisent pas. Pour « Monde », il cherche d’abord dans la presse du pays concerné. Claude écrit ensuite la fiche.",
+    "Pour la courbe des recherches" to "Google Trends. Elle est ajoutée une fois les sujets choisis : elle ne compte pas dans le classement.",
+    "Pour les images et les lieux" to "• Vidéos : YouTube.\n• Photos : les articles eux-mêmes, sinon YouTube ou Wikimedia Commons.\n• Position des villes françaises : geo.api.gouv.fr, un service public.",
 )
 
 @Composable
@@ -594,7 +629,7 @@ private fun Explication(etapes: List<Pair<String, String>>) = Column(Modifier.pa
 private const val LIEN_GITHUB = "https://github.com/masktell"
 private const val LIEN_CAFE = "https://buymeacoffee.com/masktell"
 private val SOUTIEN = listOf(
-    "Sentinelle est gratuite et sans publicité. Mais il faut bien que quelqu’un regarde ce que toute la planète tape sur Google, lise la presse dans toutes les langues et vous raconte l’essentiel !",
+    "Sentinelle est gratuite et sans publicité. Mais il faut bien que quelqu’un lise la presse de toute la planète, dans toutes les langues, et vous raconte l’essentiel !",
     "Ce quelqu’un, c’est une intelligence artificielle. Elle lit toute la nuit sans jamais se plaindre, mais elle se fait payer : environ 5 centimes par journal, de ma poche.",
     "Avec 1 € par mois, moins qu’un café au comptoir, vous lui offrez une vingtaine de journaux. Franchement, c’est une affaire. Merci ! ☕",
 )
@@ -608,7 +643,9 @@ private fun Credits() {
     for (paragraphe in SOUTIEN) Text(paragraphe, style = MaterialTheme.typography.bodyMedium, color = discret)
     Button(ouvrirLien(LIEN_CAFE), Modifier.fillMaxWidth()) { Text("M’offrir un café avec Buy Me a Coffee") }
     Text(
-        "Titres de presse : Media Cloud, GDELT et flux RSS des journaux. Les articles, photos et vidéos appartiennent aux médias cités dans chaque fiche.",
+        "Titres de presse : Media Cloud, GDELT et flux RSS des journaux. Les articles, photos et vidéos appartiennent aux médias cités dans chaque fiche. " +
+            "Courbes des recherches : source des données, Google Trends (https://www.google.com/trends). " +
+            "Images de la Terre, modèle de l’ISS : NASA. Frontières : Natural Earth. Câbles sous-marins : © les contributeurs d’OpenStreetMap (licence ODbL), complétés par des tracés simplifiés.",
         style = MaterialTheme.typography.bodySmall, color = discret,
     )
 }

@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
-from .articles import Article, Lien, Photo
+from .articles import Article, Lien, Photo, du_pays
 from .ia import ErreurIA, Ia
 from .youtube import Video
 
@@ -47,7 +47,7 @@ class Evenement:
     pays: str = ""  # où l'événement se passe ; vide si aucun pays ne s'impose
     monde: bool = False
     journaux: int = 0  # « France » : journaux français indépendants qui en parlent
-    mots: list[str] = field(default_factory=list)  # « France » : mots montrés sur la courbe Google Trends
+    mots: list[str] = field(default_factory=list)  # mots montrés sur la courbe Google Trends
     score: float = 0.0  # « Monde » : voir monde.py
     pays_echo: int = 0  # « Monde » : autres pays dont la presse en parle
 
@@ -66,6 +66,7 @@ def en_toutes_lettres(jour: date) -> str:
 
 _FRANCE = """Ce sujet est l'un des plus repris par la presse française le {jour}."""
 _MONDE = """Ce fait a marqué l'actualité de ce pays le {jour}. Ton lecteur vit en France et ne connaît pas ce pays. \
+Appuie-toi d'abord sur les articles marqués « presse du pays » ; les autres servent à compléter. \
 Nomme justement ses habitants : ceux du Guyana sont les Guyaniens (les Guyanais sont ceux de la Guyane française), ceux du Niger les Nigériens, ceux du Nigeria les Nigérians, \
 ceux de la Dominique les Dominiquais."""
 _VRAI = """vrai si les articles racontent ce fait, ou sa suite, et qu'il date de ces derniers jours. Faux s'ils parlent tous d'autre chose"""
@@ -89,7 +90,9 @@ lettres (US, UA, CD). Liste vide si aucun pays ne s'impose.
 - endroit : la ville où le fait se passe, pour le placer sur une carte, dans le premier pays de `lieux`. nom : la ville seule, en \
 français (Pantin, Londres), à défaut la région ou l'île ; sans quartier ni pays. latitude et longitude : ses coordonnées en degrés \
 décimaux, négatives au sud et à l'ouest. Un match : la ville du stade. Si les articles ne donnent pas de lieu, ou si le fait \
-concerne tout un pays (loi, impôts, élection, sondage, sortie de film), nom vide et 0 pour les deux nombres.
+concerne tout un pays (loi, impôts, élection, sondage), la capitale de ce pays. Un fait international sans pays précis : la ville où il a été \
+décidé ou annoncé, sinon celle du siège de l'organisation, de l'entreprise ou de l'institution dont il s'agit (ONU : New York). Nom vide et 0 \
+pour les deux nombres seulement si aucune ville ne convient.
 - titre : dit le fait lui-même, en moins de 90 caractères, sans suspense.
 - en_bref : une ou deux phrases, l'essentiel, compréhensible sans rien lire d'autre.
 - pourquoi : une ou deux phrases sur ce qui en fait un sujet important ce jour-là. Ne répète pas en_bref.
@@ -109,7 +112,8 @@ def ecrire(ia: Ia, evenement: Evenement, articles: list[Article], jour: date, vi
     """Fiche contrôlée, ou `actualite` à faux. `ErreurIA` si deux essais donnent une fiche incomplète."""
     message = [f"SUJET : {evenement.nom}", *([f"Pays : {evenement.pays}"] if evenement.monde else []), ""]
     for i, a in enumerate(articles, 1):
-        message += [f"=== ARTICLE {i} | {a.site} | {a.titre} ===", a.texte, ""]
+        origine = " | presse du pays" if evenement.monde and du_pays(a.url, evenement.pays) else ""
+        message += [f"=== ARTICLE {i} | {a.site}{origine} | {a.titre} ===", a.texte, ""]
     if videos:
         message += ["=== VIDÉOS PROPOSÉES ==="] + [f"{i} | {v.auteur} | {v.date} | {v.duree} s | {v.titre}" for i, v in enumerate(videos, 1)]
     contexte = _MONDE if evenement.monde else _FRANCE

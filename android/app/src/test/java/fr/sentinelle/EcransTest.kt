@@ -72,6 +72,8 @@ import fr.sentinelle.ui.ThemeSentinelle
 import fr.sentinelle.ui.clientPhotos
 import fr.sentinelle.ui.estSombre
 import fr.sentinelle.ui.lecteurIntegre
+import fr.sentinelle.ui.genre
+import fr.sentinelle.ui.parCategorie
 import fr.sentinelle.ui.voile
 import java.io.File
 import java.net.URL
@@ -174,7 +176,7 @@ class EcransTest {
     @Test
     fun `on lit le journal d'un article a l'autre, jusqu'a la fin`() {
         ouvrir()
-        val france = exemple.liste(Rubrique.FRANCE)
+        val france = exemple.liste(Rubrique.FRANCE).let { liste -> parCategorie(liste).flatten().map(liste::get) }
         ecran.onNodeWithText("${france.size} articles").assertIsDisplayed()
         ecran.onNodeWithText(france[0].titre).performClick()
         for (i in 1..france.lastIndex) {
@@ -195,6 +197,20 @@ class EcransTest {
     }
 
     @Test
+    fun `la liste est rangee par categories`() {
+        val france = exemple.liste(Rubrique.FRANCE)
+        val categories = parCategorie(france)
+        assertEquals(france.indices.toList(), categories.flatten().sorted()) // aucun sujet perdu ni répété
+        assertEquals(france.map { genre(it.categorie) }.distinct(), categories.map { genre(france[it[0]].categorie) }) // la catégorie du premier sujet d'abord
+        assertTrue(categories.all { rangs -> rangs == rangs.sorted() && rangs.map { genre(france[it].categorie) }.distinct().size == 1 })
+        ouvrir()
+        for (rangs in categories) {
+            ecran.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(genre(france[rangs[0]].categorie).nom))
+            ecran.onNodeWithText(genre(france[rangs[0]].categorie).nom).assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun `un article ouvert est marque lu, meme apres un redemarrage`() {
         val titre = exemple.liste(Rubrique.FRANCE).first().titre
         ouvrir()
@@ -210,6 +226,7 @@ class EcransTest {
     @Test
     fun `la fiche explique la pastille`() {
         ouvrir()
+        ecran.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(exemple.liste(Rubrique.FRANCE)[1].titre))
         ecran.onNodeWithText(exemple.liste(Rubrique.FRANCE)[1].titre).performClick()
         ecran.onNodeWithText("1 place de moins qu’hier").performScrollTo().assertIsDisplayed()
     }
@@ -242,8 +259,8 @@ class EcransTest {
         )) for (texte in genres + ambre + couleurs.primary + couleurs.onSurface + couleurs.onSurfaceVariant) for (fond in listOf(couleurs.background, couleurs.surfaceContainer)) {
             assertTrue("$texte sur $fond : ${rapport(texte, fond)}", rapport(texte, fond) >= 4.5)
         }
-        // La pop-up posée sur le globe : 99,9 % de la Terre de nuit est plus sombre que ce gris, et rien n'est plus sombre que cet océan de jour.
-        for ((couleurs, sombre, terre) in listOf(Triple(SOMBRE, true, Color(0xFF8C8C8C)), Triple(CLAIR, false, Color(0xFF000308)))) {
+        // La pop-up posée sur le globe : texte blanc sur la neige au soleil, texte noir sur l'océan la nuit.
+        for ((couleurs, sombre, terre) in listOf(Triple(SOMBRE, true, Color.White), Triple(CLAIR, false, Color(0xFF000308)))) {
             val fond = couleurs.background.copy(alpha = voile(sombre)).compositeOver(terre)
             assertTrue("pop-up, sombre=$sombre : ${rapport(couleurs.primary, fond)}", rapport(couleurs.primary, fond) >= 4.5)
         }
@@ -324,7 +341,7 @@ class EcransTest {
         ecran.setContent { ThemeSentinelle { Application(modele, carteDefaut = false) } }
         ecran.onNodeWithText("Favoris").performClick()
         ecran.onNodeWithText("Touchez l’étoile", substring = true).assertIsDisplayed()
-        ecran.onNodeWithText("France").performClick()
+        ecran.onNodeWithText("Liste").performClick()
         ecran.onNodeWithText("Journal du 2026-12-23").performClick()
         ecran.onNodeWithContentDescription("Ajouter aux favoris").performClick()
         ecran.onNodeWithContentDescription("Retirer des favoris").assertExists()
@@ -389,11 +406,12 @@ class EcransTest {
         val ancien = match.copy(courbeFrance = null, courbeMonde = null)
         assertEquals(Courbe("FR", listOf("hull")), ancien.courbe(Rubrique.FRANCE))
         assertEquals(Courbe("US", listOf("hull")), ancien.courbe(Rubrique.MONDE))
-        var montree by mutableStateOf(match)
-        ecran.setContent { ThemeSentinelle { EcranFiche(montree, Rubrique.MONDE, LocalDate.of(2026, 12, 26)) {} } }
-        ecran.onNodeWithText("Royaume-Uni : hull · hull vs liverpool").performScrollTo().assertIsDisplayed()
-        montree = ancien.copy(pays = listOf("CN"), volumeFrance = 0)
-        ecran.onNodeWithText("Courbe des recherches").assertDoesNotExist()
+        assertEquals(listOf("GB", ""), match.courbes(Rubrique.MONDE).map { it.pays })
+        assertEquals(listOf("FR"), match.courbes(Rubrique.FRANCE).map { it.pays })
+        assertEquals("Monde entier", match.courbes(Rubrique.MONDE).last().lieu())
+        assertEquals(emptyList<Courbe>(), ancien.copy(pays = listOf("CN"), volumeFrance = 0).courbes(Rubrique.MONDE))
+        ecran.setContent { ThemeSentinelle { EcranFiche(match, Rubrique.MONDE, LocalDate.of(2026, 12, 26)) {} } }
+        ecran.onNodeWithText("Courbe des recherches").assertDoesNotExist() // tant que Google n'a rien dessiné
     }
 
     @Test
@@ -406,14 +424,14 @@ class EcransTest {
                 """"category":0,"property":""}&tz=-60&hl=fr""",
             recente,
         )
-        val ancienne = Courbe("FR", listOf("a b")).page(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 27))
-        assertEquals("https://trends.google.com/trends/explore?date=2026-11-16%202026-12-03&geo=FR&q=a%20b&hl=fr", ancienne)
+        val ancienne = Courbe("FR", listOf("a b")).graphique(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 27))
+        assertTrue("2026-11-16 2026-12-03" in java.net.URLDecoder.decode(ancienne, "UTF-8"))
     }
 
     @Test
-    fun `le graphique refuse deux fois est annonce indisponible`() {
-        var pannes = 0
-        val client = ClientGraphique { pannes++ }
+    fun `un graphique refuse deux fois ou sans assez de donnees ne s'affiche pas`() {
+        val reponses = mutableListOf<Boolean>()
+        val client = ClientGraphique { reponses += it }
         val vue = WebView(ApplicationProvider.getApplicationContext())
         val refus = WebResourceResponse("text/html", "utf-8", 429, "Too Many Requests", emptyMap(), null)
         fun demande(principale: Boolean) = object : WebResourceRequest {
@@ -426,9 +444,15 @@ class EcransTest {
         }
         client.onReceivedHttpError(vue, demande(false), refus)
         client.onReceivedHttpError(vue, demande(true), refus)
-        assertEquals(0, pannes)
+        assertEquals(emptyList<Boolean>(), reponses)
         client.onReceivedHttpError(vue, demande(true), refus)
-        assertEquals(1, pannes)
+        client.onReceivedHttpError(vue, demande(true), refus)
+        assertEquals(listOf(false), reponses)
+        for ((texte, attendu) in listOf("\"oui\"" to listOf(true), "\"non\"" to listOf(false), "\"\"" to emptyList(), null to emptyList())) {
+            val lues = mutableListOf<Boolean>()
+            ClientGraphique { lues += it }.lire(vue, texte)
+            assertEquals(attendu, lues)
+        }
     }
 
     @Test
@@ -573,7 +597,7 @@ class EcransTest {
     }
 
     @Test
-    fun `les reglages expliquent les tris, dans deux menus fermes au depart`() {
+    fun `les reglages expliquent les tris et les plateformes, dans des menus fermes au depart`() {
         ecran.setContent { ThemeSentinelle { EcranReglages(Apparence.SOMBRE, TailleTexte.NORMAL, {}, {}, { null }) {} } }
         ecran.onNodeWithText("3. Compter les journaux").assertDoesNotExist()
         ecran.onNodeWithText("Le tri « France »").performScrollTo().performClick()
@@ -584,6 +608,10 @@ class EcransTest {
         ecran.onNodeWithText("Le tri « Monde »").performScrollTo().performClick()
         ecran.onNodeWithText("Un exemple inventé").performScrollTo().assertIsDisplayed()
         capturer("15-tri-monde")
+        ecran.onNodeWithText("Le tri « Monde »").performScrollTo().performClick()
+        ecran.onNodeWithText("Les plateformes utilisées").performScrollTo().performClick()
+        ecran.onNodeWithText("Pour la courbe des recherches").performScrollTo().assertIsDisplayed()
+        capturer("23-plateformes")
     }
 
     @Test

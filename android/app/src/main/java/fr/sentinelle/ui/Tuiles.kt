@@ -7,6 +7,7 @@ import fr.sentinelle.donnees.Point
 import java.io.Closeable
 import java.io.FileInputStream
 import java.nio.ByteBuffer
+import kotlin.math.cos
 import kotlin.math.ln
 
 /** Les images fines de la planète, découpées par `outils/images-terre.py`. Une tuile est désignée par son rang dans le fichier. */
@@ -22,6 +23,16 @@ internal object Tuiles {
     fun rang(niveau: Int, ligne: Int, colonne: Int) = DEBUTS[niveau] + ligne * 2 * LIGNES[niveau] + colonne
 
     fun niveau(rang: Int) = LIGNES.indices.last { rang >= DEBUTS[it] }
+
+    /** Les images utiles sous ce Soleil : celle de jour (même rang), celle de nuit (rang + `NOMBRE`), ou les deux là où le jour se lève ou se couche. */
+    fun eclairees(rang: Int, soleil: Point): List<Int> {
+        val degres = 180.0 / LIGNES[niveau(rang)]
+        val place = rang - DEBUTS[niveau(rang)]
+        val (ligne, colonne) = place / (2 * LIGNES[niveau(rang)]) to place % (2 * LIGNES[niveau(rang)])
+        val hauteur = cos(Math.toRadians(ecart(Point(90 - (ligne + 0.5) * degres, (colonne + 0.5) * degres - 180), soleil)))
+        val marge = Math.toRadians(degres * 0.71)
+        return listOfNotNull(rang.takeIf { hauteur + marge > NUIT_TOMBEE }, (rang + NOMBRE).takeIf { hauteur - marge < JOUR_LEVE })
+    }
 
     /** La tuile de ce niveau où se trouve ce point. */
     fun sous(p: Point, niveau: Int): Int {

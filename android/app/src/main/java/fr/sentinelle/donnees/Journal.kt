@@ -116,6 +116,12 @@ data class Fiche(
         return precise ?: if (lieu != null && recherches.isNotEmpty()) Courbe(lieu, recherches.take(1)) else null
     }
 
+    /** Les courbes à essayer, dans l'ordre : le pays du sujet, puis le monde entier pour un sujet de « Monde » trop peu cherché sur place. */
+    fun courbes(rubrique: Rubrique): List<Courbe> {
+        val premiere = courbe(rubrique) ?: return emptyList()
+        return if (rubrique == Rubrique.MONDE) listOf(premiere, premiere.copy(pays = "")) else listOf(premiere)
+    }
+
     /** Le nombre de journaux ou, dans un ancien journal, le chiffre de chaque moteur de recherche ; vide si rien ne mesure le sujet. */
     fun chiffres(rubrique: Rubrique): String {
         if (rubrique == Rubrique.FRANCE) return when {
@@ -148,9 +154,11 @@ data class Fiche(
     private fun google(nombre: Int) = "Google : ${volume(nombre)}"
 }
 
-/** Des mots à comparer sur Google Trends, dans un pays. */
+/** Des mots à comparer sur Google Trends, dans un pays ; `pays` vide : dans le monde entier. */
 @Serializable
 data class Courbe(val pays: String, val mots: List<String>) {
+    fun lieu(): String = if (pays.isEmpty()) "Monde entier" else nomPays(pays)
+
     /** Le graphique que Google propose d'intégrer. */
     fun graphique(jour: LocalDate, aujourdhui: LocalDate): String {
         val demande = buildJsonObject {
@@ -166,9 +174,6 @@ data class Courbe(val pays: String, val mots: List<String>) {
         }
         return "https://trends.google.com/trends/embed/explore/TIMESERIES?req=${coder(demande.toString())}&tz=-60&hl=fr"
     }
-
-    fun page(jour: LocalDate, aujourdhui: LocalDate): String =
-        "https://trends.google.com/trends/explore?date=${coder(periode(jour, aujourdhui))}&geo=$pays&q=${coder(mots.joinToString(","))}&hl=fr"
 
     /** Heure par heure pour les derniers jours ; ensuite, Google ne donne plus qu'un point par jour. */
     private fun periode(jour: LocalDate, aujourdhui: LocalDate): String =

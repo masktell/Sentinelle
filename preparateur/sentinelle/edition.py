@@ -77,7 +77,7 @@ def preparer(ia: Ia, presse: Presse, evenements: Sequence[Evenement], jour: date
 
 def _fiche(ia: Ia, presse: Presse, youtube: YouTube | None, e: Evenement, jour: date, maintenant: datetime) -> dict | str:
     """La fiche, ou la raison pour laquelle il n'y en a pas."""
-    articles = presse.lire(e.requetes, maintenant, e.liens)
+    articles = presse.lire(e.requetes, maintenant, e.liens, e.pays if e.monde else "")
     if not articles:
         return "aucun article lisible"
     videos = []
@@ -186,7 +186,8 @@ def fichier_jour(edition: Edition, jour: date, pays_lus: int, maintenant: dateti
         fiches.append(edition.fiches[id(e)] | {
             "journaux": e.journaux,
             "pays_echo": e.pays_echo,
-            "courbe_france": {"pays": FRANCE, "mots": e.mots} if e.mots else None,
+            "courbe_france": {"pays": FRANCE, "mots": e.mots} if e.mots and not e.monde else None,
+            "courbe_monde": {"pays": e.pays, "mots": e.mots} if e.mots and e.monde else None,
         })
     contenu = en_json({
         "version": VERSION, "jour": jour.isoformat(), "genere_le": f"{maintenant.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
